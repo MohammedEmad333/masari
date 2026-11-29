@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createPairingHandler } from '../oracle_pairing_http.mjs';
 const code = 'pair_' + 'a'.repeat(64);
-async function fixture({ enabled = false, redeemCode = async () => null, perWindow = 5 } = {}) {
-  const handler = createPairingHandler({ enabled, redeemCode, perWindow, reserveAttempt: async () => 1 });
+async function fixture({ enabled = false, redeemCode = async () => null, perWindow = 5, trustProxy = false } = {}) {
+  const handler = createPairingHandler({ enabled, redeemCode, perWindow, trustProxy, reserveAttempt: async () => 1 });
   const server = http.createServer(async (req, res) => {
     if (!(await handler(req, res))) {
       res.writeHead(404);
@@ -96,4 +96,37 @@ test('durable rejection happens before pairing code redemption', async () => {
   } finally {
     await new Promise(resolve => server.close(resolve));
   }
+});
+
+
+test('trusted proxy isolates pairing limits by the rightmost forwarded client address', async () => {
+  let calls = 0;
+  const fx = await fixture({
+    enabled: true,
+    perWindow: 1,
+    trustProxy: true,
+    redeemCode: async () => { calls++; return null; },
+  });
+  try {
+    const first = await post(fx, JSON.stringify({ code }), { 'X-Forwarded-For': '203.0.113.99, 198.51.100.10' });
+    const second = await post(fx, JSON.stringify({ code }), { 'X-Forwarded-For': '203.0.113.99, 198.51.100.11' });
+    assert.equal(first.status, 401);
+    assert.equal(second.status, 401);
+    assert.equal(calls, 2);
+  } finally { await fx.close(); }
+});
+
+test('untrusted forwarding headers cannot bypass the peer-address limit', async () => {
+  let calls = 0;
+  const fx = await fixture({
+    enabled: true,
+    perWindow: 1,
+    trustProxy: false,
+    redeemCode: async () => { calls++; return null; },
+  });
+  try {
+    assert.equal((await post(fx, JSON.stringify({ code }), { 'X-Forwarded-For': '198.51.100.10' })).status, 401);
+    assert.equal((await post(fx, JSON.stringify({ code }), { 'X-Forwarded-For': '198.51.100.11' })).status, 429);
+    assert.equal(calls, 1);
+  } finally { await fx.close(); }
 });

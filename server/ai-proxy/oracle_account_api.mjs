@@ -1,3 +1,5 @@
+import { clientIdentity } from './client_identity.mjs';
+
 // Firebase-free HTTP account boundary. Authentication comes from Google OIDC
 // at sign-in, then short-lived, SHA-256-hashed Oracle session tokens.
 const reply = (res, status, body) => {

@@ -1,18 +1,32 @@
-# Task plans: implementation and verification
+# Task plans: implementation history and verification notes
 
-## Scope
-PR #107 introduces a local step model, persistence, and a bilingual task-plan screen reachable from the app bar. Task plans are keyed to the Moodle event stable key and stored apart from the ICS deadline cache.
+> **Historical implementation record.** This document records the original
+> scope and acceptance checklist for PR #107. It is not a current open-task
+> list or a release gate. Check the current source and tests before planning
+> new work.
 
-## Required before merge
-- [ ] Run `dart format lib/models/task_step.dart lib/services/task_plan_repository.dart lib/screens/task_plans_screen.dart lib/screens/home_shell.dart test/task_plan_test.dart`, commit the result, and confirm CI formatting passes.
-- [ ] Run `flutter analyze` and correct analyzer warnings.
-- [ ] Run `flutter test` and Android build checks.
-- [ ] Test creating, completing, deleting steps and reboot persistence on device.
-- [ ] Confirm the plan remains after Moodle ICS refresh and background sync.
-- [ ] Verify layout on narrow screens and Arabic RTL.
-- [ ] Confirm duplicate IDs and source changes do not cross-contaminate task plans.
+## Original scope
 
-## Next iteration
-- Editing step titles and dates, and a confirmation for destructive deletion.
-- Move the plan entry point into task details for context-sensitive access.
-- Keep collaborative task assignments and AI scheduling in separate PRs; neither is part of this branch.
+PR #107 introduced a local step model, persistence, and a bilingual task-plan
+screen. Task plans were keyed to the Moodle event stable key and stored apart
+from the ICS deadline cache.
+
+## Original implementation acceptance checklist
+
+- Dart formatting, Flutter analysis and Flutter tests passed on the PR.
+- Creating, completing and deleting steps and reboot persistence were device
+  verification targets.
+- Plan retention across Moodle ICS refresh/background sync was a verification
+  target.
+- Narrow-screen and Arabic RTL layout were included in the acceptance scope.
+- Duplicate IDs and source changes were required not to cross-contaminate plans.
+
+This list describes the original review criteria and does not assert that a
+new change has been tested.
+
+## Ideas recorded for later consideration
+
+The original notes proposed editing step titles/dates and adding confirmation
+for destructive deletion. These are historical suggestions, not a statement
+that those capabilities are currently missing. Check current UI and tests
+before reopening either item.

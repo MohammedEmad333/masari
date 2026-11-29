@@ -1,23 +1,46 @@
 # Masari Oracle AI proxy: safe deployment runbook
 
-> Production service: `https://ai.edubridge.win`. Repository: `MohammedEmad333/masari`, **not** `EduBridge-Team/EduBridge`.
->
-> **Status:** deployment location and Compose file name must be verified on the actual Oracle host. Do not assume `~/ai-proxy` exists. A successful `/health` response proves service availability, not the deployed Git revision.
+This runbook applies only to the dedicated Masari services in
+`MohammedEmad333/masari`. Do not run its commands against EduBridge databases
+or unrelated containers.
 
-## Discover the live Compose project (read-only)
+The repository records the production topology as:
+
+- AI proxy: `masari-ai-proxy`, localhost port 8097, public endpoint
+  `https://ai.edubridge.win`.
+- Accounts API: `masari-accounts-api`, localhost port 8101, public endpoint
+  `https://masari-accounts.edubridge.win`.
+- PostgreSQL: `masari-postgres`, private Compose network only.
+- AI and Accounts share the same Masari PostgreSQL database.
+- The production Accounts Compose project is separate from the AI/PostgreSQL
+  Compose project and joins the existing `ai-proxy_default` network.
+
+The canonical source templates are
+`compose.oracle.yaml`, `compose.oracle-postgres.yaml` and
+`compose.oracle-accounts-production.yaml`. The production Accounts template
+expects the existing `ai-proxy_default` network and protected secret files.
+Treat image tags and paths as deployment-specific evidence, not values to
+blindly copy into a new host.
+
+## Read-only discovery
 
 Run from any directory on the Oracle host:
 
 ```bash
 docker ps --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}'
-docker ps --filter 'name=ai-proxy' --format '{{.Names}}'
-docker inspect ai-proxy-masari-ai-proxy-1 \
+docker inspect masari-ai-proxy \
   --format 'workdir={{index .Config.Labels "com.docker.compose.project.working_dir"}} config={{index .Config.Labels "com.docker.compose.project.config_files"}} service={{index .Config.Labels "com.docker.compose.service"}}'
+docker inspect masari-accounts-api \
+  --format 'workdir={{index .Config.Labels "com.docker.compose.project.working_dir"}} config={{index .Config.Labels "com.docker.compose.project.config_files"}} service={{index .Config.Labels "com.docker.compose.service"}}'
+docker inspect masari-postgres \
+  --format 'mounts={{json .Mounts}}'
 ```
 
-If the container name differs, substitute the name from `docker ps`. If the Compose labels are absent, inspect the deployment manually; **do not guess a path**. The `working_dir` and `config_files` labels identify the deployment directory and Compose configuration actually used.
+If a container name or label differs, use the actual name reported by
+`docker ps`. If Compose labels are absent, inspect the deployment manually.
+Do not guess a directory or Compose file.
 
-## Verify the source repository before any pull
+## Verify the source checkout before any pull
 
 ```bash
 cd '/PATH/REPORTED/BY/COMPOSE/WORKDIR'
@@ -25,13 +48,31 @@ pwd
 git remote -v
 git status --short
 git rev-parse --show-toplevel
+git rev-parse --short HEAD
 ```
 
-The Git remote must be `MohammedEmad333/masari` (or an explicitly documented deployment mirror), not EduBridge. If the Compose working directory is outside the Git checkout, identify the source path from the Compose build context and inspect that repository. Stop if the path, remote, or uncommitted changes are unexpected.
+The source remote must be `MohammedEmad333/masari` or an explicitly
+documented deployment mirror. If the Compose working directory is outside
+the Git checkout, identify the source path from the Compose build context.
+Stop if the path, remote, uncommitted changes or database volume are
+unexpected.
 
-## Deploy only after checking the Compose file
+## Pre-deployment safety
 
-From the verified **Masari** source checkout:
+1. Confirm the intended commit and review its diff.
+2. Confirm the AI and Accounts services use the same existing Masari
+   PostgreSQL database.
+3. Confirm protected TokenRouter, PostgreSQL and Google OAuth configuration
+   files/variables exist without printing their contents.
+4. Take a custom-format PostgreSQL backup, verify its SHA-256 and inspect it
+   with `pg_restore --list`.
+5. For schema-impacting changes, restore the backup into an isolated
+   temporary PostgreSQL instance and validate it before production rollout.
+6. Record the current image tags, Compose files, container names and volume.
+
+## Deploy only the intended service
+
+From the verified Masari source checkout:
 
 ```bash
 git fetch origin main
@@ -40,29 +81,39 @@ git pull --ff-only origin main
 git rev-parse --short HEAD
 ```
 
-From the verified Compose working directory, with the exact Compose config path discovered above:
+From the verified Compose directory, use the exact discovered Compose paths.
+Validate the configuration before applying it. Recreate only the service
+whose source changed; do not rebuild unrelated services.
 
-```bash
-docker compose -f /VERIFIED/PATH/compose.yml config --services
-docker compose -f /VERIFIED/PATH/compose.yml up -d --build <VERIFIED_AI_PROXY_SERVICE_NAME>
-docker compose -f /VERIFIED/PATH/compose.yml ps
-curl -fsS https://ai.edubridge.win/health
-```
+After deployment, inspect container status and sanitized logs. Verify the
+running image/revision, not just the HTTP health endpoint. A successful
+`/health` response proves process health only.
 
-Replace the placeholders with the inspected values. Avoid rebuilding unrelated containers. Do not run `docker compose down -v`, `docker volume prune`, or commands that delete PostgreSQL data. Back up PostgreSQL before migrations or account deletion.
+## Functional checks
 
-## Post-deploy checks
+- Unauthenticated `/v1/assistant/ask` and account-protected endpoints reject
+  requests with HTTP 401.
+- Google OIDC sign-in issues an Oracle session.
+- Session expiry, revocation and account deletion behave as expected.
+- AI requests use the Oracle session and PostgreSQL quota backend.
+- Account backup ownership, revision conflicts and restore behavior are
+  verified with disposable accounts.
+- Encrypted calendar backup round-trips across two test devices.
+- Check service logs for errors without exposing credentials or user data.
 
-1. Confirm the running image/container was recreated using the intended Masari commit. `/health` returning 200 alone is insufficient.
-2. Confirm `MASARI_QUOTA_BACKEND=postgres` and `MASARI_ORACLE_AUTH_ENABLED=true` **without printing secret values**.
-3. Verify the Google exchange endpoint rejects requests without a valid identity token (401); do not paste credentials into shell history.
-4. Check sanitized service logs for errors; never share bearer tokens, Google ID tokens, database passwords, calendar URLs, or service-account JSON.
-5. Only then install a signed APK built from compatible `main` and test Google → Oracle account creation.
+## Rollback and data safety
 
-## Incident: wrong repository pulled
+Keep the prior application image tags and Compose files until the new services
+pass health, authentication, backup and AI checks. Roll back application
+containers without recreating the PostgreSQL volume.
 
-If `cd ~/ai-proxy` fails, the shell remains in its previous directory. Running `git pull` immediately afterward can update an unrelated checkout, such as `~/EduBridge`. A subsequent `docker compose` failure means the deployment did not run. Inspect `pwd` and `git remote -v` before proceeding; do not reset unrelated work without review.
+**Never** run `docker compose down -v`, `docker volume rm`,
+`docker volume prune` or `docker system prune` during routine deployment.
+Do not delete or recreate the production PostgreSQL volume. Keep an
+independently stored backup outside the VM.
 
-## Auth transition caveat
+## Secret handling
 
-PR #158 removed App Check only from `POST /v1/auth/google`. The exchange still requires a **Firebase ID token from a Google-authenticated Firebase user**. Direct Google OIDC verification and full Firebase Authentication removal are separate, unfinished work. Do not claim Oracle-first migration complete or delete existing account data until tested.
+Never share bearer tokens, Google ID tokens, database passwords, calendar
+URLs, provider keys or service-account material in chat, shell history,
+screenshots, GitHub issues or logs.

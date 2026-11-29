@@ -1,17 +1,36 @@
 # Google OIDC and Oracle account integration
 
-Google is used only as the identity provider. The app obtains a Google OIDC
-ID token using google_sign_in and exchanges that token directly with the
-Masari Oracle account API. Firebase Authentication and Firestore are not
-used.
+Google is the identity provider, not the account database. The Android app
+uses `google_sign_in` to obtain a Google OIDC ID token and exchanges it
+directly with the Masari Oracle Accounts API. Firebase Authentication and
+Firestore are not used by the current application.
 
-Oracle verifies the Google signature, issuer, audience, expiry and subject.
-It owns account IDs, revocable sessions, profile data and account backups.
-PostgreSQL stores account mappings and session-token hashes.
+## Authentication and storage
 
-Moodle credentials, private ICS URLs and browser sessions remain on-device.
-Personal task/plan backups are stored on Oracle after explicit user action or
-opt-in sync. Moodle calendar URLs are encrypted on the device before upload.
+The Accounts API verifies the Google token's signature, issuer, audience,
+expiry and subject. Oracle owns Masari account IDs and issues revocable,
+short-lived opaque sessions. PostgreSQL stores account mappings and session
+token hashes. The Android app stores the session securely.
 
-Google sign-in is optional. Local tasks, Moodle calendars, offline access and
-notifications remain usable without an account.
+The AI proxy validates the same Oracle sessions against the shared Masari
+PostgreSQL database. AI request quotas are durable PostgreSQL records.
+
+## User data boundaries
+
+- Moodle passwords, browser sessions and private ICS URLs remain on-device.
+- Moodle calendar URLs are encrypted on the device before optional Oracle
+  calendar backup.
+- Personal task and study-plan backups are stored on Oracle after explicit
+  user action or enabled opt-in sync.
+- The app's core local tasks, Moodle calendars, course library, offline use
+  and notifications remain available without signing in.
+- Existing legacy Firestore documents are not automatically imported,
+  deleted or migrated. The Firebase-free application cannot access them.
+
+## Operational references
+
+See [Oracle account migration](ORACLE_ACCOUNT_SYSTEM_MIGRATION.md) for
+migration safety and [Oracle rollout](../server/ai-proxy/ORACLE_ACCOUNTS_ROLLOUT.md)
+for staging/production checks. The production topology and reported
+verification are recorded separately in
+[Oracle deployment](../server/ai-proxy/ORACLE_DEPLOYMENT.md).

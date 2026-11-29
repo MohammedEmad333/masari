@@ -1,3 +1,5 @@
+import { clientIdentity } from './client_identity.mjs';
+
 // Pairing HTTP boundary. Forwarded addresses are used only behind a trusted
 // reverse proxy that overwrites X-Forwarded-For. No credentials or IPs logged.
 export function createPairingHandler({

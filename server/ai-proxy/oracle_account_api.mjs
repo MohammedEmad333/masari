@@ -81,9 +81,9 @@ async function readJson(req, limit) {
 
 export function createOracleAccountHandler({
   authenticate, verifyGoogle, exchangeGoogle,
-  reserveGlobal, reserveIdentity, store, revokeSession,
+  reserveClient, reserveIdentity, trustProxy = false, store, revokeSession,
 } = {}) {
-  if ([authenticate, verifyGoogle, exchangeGoogle, reserveGlobal, reserveIdentity,
+  if ([authenticate, verifyGoogle, exchangeGoogle, reserveClient, reserveIdentity,
     revokeSession].some(f => typeof f !== 'function') ||
     !store || typeof store.getDocument !== 'function') {
     throw new TypeError('Oracle account handler dependencies required');
@@ -107,10 +107,6 @@ export function createOracleAccountHandler({
 
     if (exchange) {
       if (req.method !== 'POST') return reply(res, 405, { error: 'method_not_allowed' });
-      try { await reserveGlobal(); } catch (e) {
-        return reply(res, e?.code === 'pairing_rate_exceeded' ? 429 : 503,
-          { error: e?.code === 'pairing_rate_exceeded' ? 'rate_limited' : 'service_unavailable' });
-      }
       const body = await readJson(req, 32);
       if (body.error) return reply(res, body.status, { error: body.error });
       const keys = Object.keys(body.value);
@@ -124,6 +120,8 @@ export function createOracleAccountHandler({
         return reply(res, 401, { error: 'invalid_authentication' });
       }
       try {
+        // Rate-limit by the verified Google subject. Invalid bearer strings
+        // cannot consume a shared global bucket and lock out every user.
         await reserveIdentity(identity.sub);
         const session = await exchangeGoogle(identity.sub, { allowEnrollment });
         return reply(res, 200, session);

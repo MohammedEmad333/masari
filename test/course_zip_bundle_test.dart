@@ -106,7 +106,6 @@ void main() {
     );
   });
 
-
   test(
     'rejects oversized declared expansion before ZIP decompression',
     () async {
@@ -148,5 +147,5 @@ void main() {
       );
       expect(await library.load(), isEmpty);
     },
-  );;
+  );
 }

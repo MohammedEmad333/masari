@@ -101,7 +101,7 @@ The server test suite includes Node tests and PostgreSQL integration coverage in
 4. Merge the approved release change to `main`.
 5. Verify the official signed GitHub Release APK and its SHA-256 checksum.
 
-Google Play AAB generation is a separate manually dispatched workflow. It creates an artifact and does not automatically upload it to the Play Console. See [Google Play publishing](GOOGLE_PLAY_PUBLISHING.md).
+Google Play AAB generation is a separate manually dispatched workflow. It creates an artifact and does not automatically upload it to the Play Console. See [Google Play publishing](docs/GOOGLE_PLAY_PUBLISHING.md).
 
 ## Contributing
 

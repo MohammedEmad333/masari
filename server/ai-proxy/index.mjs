@@ -47,6 +47,7 @@ const pairingHandler = createPairingHandler({
   enabled: true,
   redeemCode: pairing.redeemCode,
   reserveAttempt: identity => reservePairingIdentity('masari-ai-pairing:' + identity),
+  trustProxy: process.env.MASARI_TRUST_PROXY === 'true',
 });
 
 const authenticate = async token => {

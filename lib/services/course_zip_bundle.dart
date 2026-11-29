@@ -24,7 +24,7 @@ class CourseZipBundle {
     if (bytes.length > maxArchiveBytes) {
       throw const FormatException('ZIP exceeds size limit');
     }
-    final data = ByteData.sublistView(Uint8List.fromList(bytes));
+    final data = ByteData.sublistView(bytes);
     final minimum = bytes.length > 65557 ? bytes.length - 65557 : 0;
     var end = -1;
     for (var offset = bytes.length - 22; offset >= minimum; offset--) {

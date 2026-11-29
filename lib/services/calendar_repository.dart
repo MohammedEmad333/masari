@@ -389,7 +389,7 @@ class CalendarRepository {
         'Moodle returned HTTP ${response.statusCode}. Check the calendar URL.',
       );
     }
-    if (response.contentLength > maxCalendarResponseBytes) {
+    if ((response.contentLength ?? -1) > maxCalendarResponseBytes) {
       throw const CalendarSyncException(
         'Moodle calendar response exceeds the 5 MiB safety limit.',
       );

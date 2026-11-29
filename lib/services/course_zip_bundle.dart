@@ -43,9 +43,12 @@ class CourseZipBundle {
     final totalEntries = data.getUint16(end + 10, Endian.little);
     final directorySize = data.getUint32(end + 12, Endian.little);
     final directoryOffset = data.getUint32(end + 16, Endian.little);
-    if (disk != 0 || directoryDisk != 0 || diskEntries != totalEntries ||
+    if (disk != 0 ||
+        directoryDisk != 0 ||
+        diskEntries != totalEntries ||
         totalEntries > maxFiles + 1 ||
-        directorySize == 0xffffffff || directoryOffset == 0xffffffff ||
+        directorySize == 0xffffffff ||
+        directoryOffset == 0xffffffff ||
         directoryOffset + directorySize > end) {
       throw const FormatException('Unsupported or unsafe ZIP directory');
     }
@@ -65,9 +68,12 @@ class CourseZipBundle {
       final commentLength = data.getUint16(cursor + 32, Endian.little);
       final startDisk = data.getUint16(cursor + 34, Endian.little);
       final recordLength = 46 + nameLength + extraLength + commentLength;
-      if (nameLength == 0 || cursor + recordLength > directoryOffset + directorySize ||
-          (flags & 0x0001) != 0 || (method != 0 && method != 8) ||
-          compressed == 0xffffffff || uncompressed == 0xffffffff ||
+      if (nameLength == 0 ||
+          cursor + recordLength > directoryOffset + directorySize ||
+          (flags & 0x0001) != 0 ||
+          (method != 0 && method != 8) ||
+          compressed == 0xffffffff ||
+          uncompressed == 0xffffffff ||
           startDisk != 0) {
         throw const FormatException('Unsupported or unsafe ZIP entry');
       }

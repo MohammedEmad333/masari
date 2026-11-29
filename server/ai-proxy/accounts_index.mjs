@@ -9,7 +9,6 @@ import { createGoogleOidcAccounts, GOOGLE_OIDC_ACCOUNT_SCHEMA } from './oracle_g
 import { createPairingRateLimiter, PAIRING_RATE_SCHEMA } from './oracle_pairing_rate.mjs';
 import { createOracleAccountStore, ACCOUNT_DATA_SCHEMA } from './oracle_account_store.mjs';
 import { createOracleAccountHandler } from './oracle_account_api.mjs';
-import { clientIdentity } from './client_identity.mjs';
 
 const passwordFile = process.env.MASARI_POSTGRES_PASSWORD_FILE;
 const connectionString = process.env.MASARI_POSTGRES_URL;

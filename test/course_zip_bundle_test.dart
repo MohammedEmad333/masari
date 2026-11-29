@@ -107,43 +107,46 @@ void main() {
   });
 
 
-  test('rejects oversized declared expansion before ZIP decompression', () async {
-    final manifest = utf8.encode(jsonEncode({
-      'v': 1,
-      'name': 'Bounded archive',
-      'chapters': <Object>[],
-    }));
-    final archive = Archive()
-      ..addFile(ArchiveFile('course.json', manifest.length, manifest));
-    final encoded = Uint8List.fromList(ZipEncoder().encode(archive));
-    final view = ByteData.sublistView(encoded);
-    var centralDirectory = -1;
-    for (var offset = 0; offset <= encoded.length - 46; offset++) {
-      if (view.getUint32(offset, Endian.little) == 0x02014b50) {
-        centralDirectory = offset;
-        break;
+  test(
+    'rejects oversized declared expansion before ZIP decompression',
+    () async {
+      final manifest = utf8.encode(
+        jsonEncode({'v': 1, 'name': 'Bounded archive', 'chapters': <Object>[]}),
+      );
+      final archive = Archive()
+        ..addFile(ArchiveFile('course.json', manifest.length, manifest));
+      final encoded = Uint8List.fromList(ZipEncoder().encode(archive));
+      final view = ByteData.sublistView(encoded);
+      var centralDirectory = -1;
+      for (var offset = 0; offset <= encoded.length - 46; offset++) {
+        if (view.getUint32(offset, Endian.little) == 0x02014b50) {
+          centralDirectory = offset;
+          break;
+        }
       }
-    }
-    expect(centralDirectory, greaterThanOrEqualTo(0));
-    view.setUint32(
-      centralDirectory + 24,
-      CourseZipBundle.maxExpandedBytes + 1,
-      Endian.little,
-    );
-    final zip = File('${sandbox.path}/oversized-declaration.zip');
-    await zip.writeAsBytes(encoded);
-    await expectLater(
-      CourseZipBundle.previewCourse(zip),
-      throwsA(isA<FormatException>().having(
-        (error) => error.message,
-        'message',
-        contains('expands beyond safety limit'),
-      )),
-    );
-    await expectLater(
-      CourseZipBundle.importCourse(zip, library),
-      throwsA(isA<FormatException>()),
-    );
-    expect(await library.load(), isEmpty);
-  });
+      expect(centralDirectory, greaterThanOrEqualTo(0));
+      view.setUint32(
+        centralDirectory + 24,
+        CourseZipBundle.maxExpandedBytes + 1,
+        Endian.little,
+      );
+      final zip = File('${sandbox.path}/oversized-declaration.zip');
+      await zip.writeAsBytes(encoded);
+      await expectLater(
+        CourseZipBundle.previewCourse(zip),
+        throwsA(
+          isA<FormatException>().having(
+            (error) => error.message,
+            'message',
+            contains('expands beyond safety limit'),
+          ),
+        ),
+      );
+      await expectLater(
+        CourseZipBundle.importCourse(zip, library),
+        throwsA(isA<FormatException>()),
+      );
+      expect(await library.load(), isEmpty);
+    },
+  );;
 }

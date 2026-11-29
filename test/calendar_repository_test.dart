@@ -8,6 +8,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:moodle_reminder/models/deadline.dart';
 import 'package:moodle_reminder/services/calendar_repository.dart';
 
+class _ChunkedCalendarClient extends http.BaseClient {
+  _ChunkedCalendarClient(this.chunks);
+  final List<List<int>> chunks;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async =>
+      http.StreamedResponse(Stream<List<int>>.fromIterable(chunks), 200);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -492,4 +501,27 @@ void main() {
     await prefs.setString('task_reminder_offsets_v1', '{oops');
     expect(await CalendarRepository().loadTaskReminderOffsets(), isEmpty);
   });
+
+  test('chunked oversized Moodle response is stopped before full buffering', () async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('deadline_cache_v2', 'previous-cache');
+    final limit = CalendarRepository.maxCalendarResponseBytes;
+    final client = _ChunkedCalendarClient([
+      List<int>.filled(limit, 65),
+      [65],
+    ]);
+    final repository = CalendarRepository(client: client);
+    await expectLater(
+      repository.sync(calendarUrl: 'https://moodle.example/calendar.ics'),
+      throwsA(isA<CalendarSyncException>().having(
+        (error) => error.message,
+        'message',
+        contains('5 MiB safety limit'),
+      )),
+    );
+    expect(prefs.getString('deadline_cache_v2'), 'previous-cache');
+    client.close();
+  });
+
+
 }

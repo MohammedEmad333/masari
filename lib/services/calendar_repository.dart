@@ -24,6 +24,7 @@ class CalendarRepository {
     : _client = client ?? http.Client(),
       _secureStorage = secureStorage ?? const FlutterSecureStorage();
 
+  static const maxCalendarResponseBytes = 5 * 1024 * 1024;
   static const _secureCalendarUrlKey = 'moodle_calendar_url';
   static const _calendarSourcesKey = 'moodle_calendar_sources_v1';
   static const _calendarLabelsKey = 'moodle_calendar_labels_v1';
@@ -362,14 +363,13 @@ class CalendarRepository {
   }
 
   Future<List<Deadline>> _downloadCalendar(String url) async {
-    late final http.Response response;
+    late final http.StreamedResponse response;
     try {
-      response = await _client
-          .get(
-            Uri.parse(url),
-            headers: const {'Accept': 'text/calendar, text/plain, */*'},
-          )
-          .timeout(const Duration(seconds: 20));
+      final request = http.Request('GET', Uri.parse(url))
+        ..headers['Accept'] = 'text/calendar, text/plain, */*';
+      response = await _client.send(request).timeout(
+        const Duration(seconds: 20),
+      );
     } on TimeoutException {
       throw const CalendarSyncException(
         'Moodle calendar download timed out. Please retry.',
@@ -388,17 +388,50 @@ class CalendarRepository {
         'Moodle returned HTTP ${response.statusCode}. Check the calendar URL.',
       );
     }
-    // The iCalendar standard uses UTF-8. Response.body may instead default
-    // to Latin-1 when Moodle omits a charset from its text/* content type.
+    if (response.contentLength > maxCalendarResponseBytes) {
+      throw const CalendarSyncException(
+        'Moodle calendar response exceeds the 5 MiB safety limit.',
+      );
+    }
+
+    // Stream into a bounded buffer. Checking bodyBytes after Client.get would
+    // be too late because the complete untrusted response is already resident.
+    final bytes = BytesBuilder(copy: false);
+    var received = 0;
+    try {
+      await for (final chunk in response.stream.timeout(
+        const Duration(seconds: 20),
+      )) {
+        received += chunk.length;
+        if (received > maxCalendarResponseBytes) {
+          throw const CalendarSyncException(
+            'Moodle calendar response exceeds the 5 MiB safety limit.',
+          );
+        }
+        bytes.add(chunk);
+      }
+    } on TimeoutException {
+      throw const CalendarSyncException(
+        'Moodle calendar download timed out. Please retry.',
+      );
+    } on SocketException {
+      throw const CalendarSyncException(
+        'Could not reach the Moodle server. Check connectivity or DNS.',
+      );
+    } on http.ClientException {
+      throw const CalendarSyncException(
+        'Could not download the Moodle calendar. Check your connection.',
+      );
+    }
+
+    // iCalendar is UTF-8. Some Moodle sites omit a charset on text/plain.
     final calendarBody = utf8
-        .decode(response.bodyBytes, allowMalformed: true)
-        .replaceFirst('\uFEFF', '')
+        .decode(bytes.takeBytes(), allowMalformed: true)
+        .replaceFirst('\\uFEFF', '')
         .trim();
     if (!calendarBody.startsWith('BEGIN:VCALENDAR') ||
         !calendarBody.endsWith('END:VCALENDAR')) {
       final lower = calendarBody.toLowerCase();
-      // Older Moodle sites return HTTP 200 even for authentication failures.
-      // Do not expose the server's response body or private export URL.
       if (lower.contains('invalid authentication') ||
           lower.contains('invalid token') ||
           lower.contains('invalid authtoken')) {
@@ -413,7 +446,7 @@ class CalendarRepository {
         );
       }
       if (RegExp(
-        r'<!doctype\s+html\b|<html\b|<form\b',
+        r'<!doctype\\s+html\\b|<html\\b|<form\\b',
         caseSensitive: false,
       ).hasMatch(calendarBody)) {
         throw const CalendarSyncException(

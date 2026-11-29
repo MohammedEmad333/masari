@@ -368,9 +368,9 @@ class CalendarRepository {
     try {
       final request = http.Request('GET', Uri.parse(url))
         ..headers['Accept'] = 'text/calendar, text/plain, */*';
-      response = await _client.send(request).timeout(
-        const Duration(seconds: 20),
-      );
+      response = await _client
+          .send(request)
+          .timeout(const Duration(seconds: 20));
     } on TimeoutException {
       throw const CalendarSyncException(
         'Moodle calendar download timed out. Please retry.',

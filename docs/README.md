@@ -1,0 +1,62 @@
+# Masari documentation index
+
+This directory contains current product/architecture guidance, operational
+runbooks and historical QA records. Read the status note at the top of each
+document before using it to make a release or production decision.
+
+## Start here
+
+| Document | Purpose | Status |
+| --- | --- | --- |
+| [Project overview](../README.md) | Current capabilities, installation, development and release overview | Current |
+| [Changelog](../CHANGELOG.md) | User-facing changes by release | Current |
+| [Contributing](../CONTRIBUTING.md) | Development checks and PR expectations | Current |
+| [Security policy](../SECURITY.md) | Vulnerability reporting and sensitive-data model | Current |
+
+## Product and application behavior
+
+| Document | Purpose |
+| --- | --- |
+| [AI assistant](AI_ASSISTANT_PILOT.md) | Current send flow, data boundaries, authentication and limits |
+| [Google OIDC and Oracle accounts](GOOGLE_ACCOUNT_INTEGRATION.md) | Identity, sessions, account data and local-first boundaries |
+| [University SSO compatibility](university-sso-compatibility.md) | What the browser sign-in helper does and what a real SSO integration requires |
+| [Task plans](TASK_PLANS_IMPLEMENTATION.md) | Original task-plan implementation scope and verification notes |
+| [Localization QA](LOCALIZATION_QA.md) | Manual Arabic/English and Android notification QA |
+| [Visual identity](brand/MASARI_VISUAL_IDENTITY.md) | Brand, design tokens, navigation and accessibility guidance |
+
+## Release and infrastructure
+
+| Document | Purpose |
+| --- | --- |
+| [Google Play publishing](GOOGLE_PLAY_PUBLISHING.md) | Package identity, signing, Play workflow and upload checklist |
+| [Oracle account migration](ORACLE_ACCOUNT_SYSTEM_MIGRATION.md) | Firebase-free architecture, legacy data and migration safety |
+| [Oracle AI deployment](ORACLE_AI_PROXY_DEPLOYMENT.md) | Production discovery, deployment, verification and rollback runbook |
+| [Oracle rollout](../server/ai-proxy/ORACLE_ACCOUNTS_ROLLOUT.md) | Staging/production rollout checklist |
+| [Oracle topology](../server/ai-proxy/ORACLE_DEPLOYMENT.md) | Recorded production/staging topology and operational safety |
+| [Oracle-only AI migration](../server/ai-proxy/ORACLE_ONLY_MIGRATION.md) | AI authentication and PostgreSQL quota request flow |
+| [AI proxy README](../server/ai-proxy/README.md) | Server runtime, privacy and test instructions |
+
+## Historical QA records
+
+These records describe specific older release candidates. They are retained
+for traceability and are **not** current release gates:
+
+- [v2.2.19 QA record](release-qa-v2.2.19.md)
+- [v2.3.0 QA record](release-qa-v2.3.0.md)
+
+Do not use an old release checklist as evidence that the current release was
+tested. Create a new version-specific QA record for each future release.
+
+## Documentation maintenance rules
+
+- Keep version and user-visible feature claims aligned with `pubspec.yaml`,
+  `CHANGELOG.md`, current source and release workflows.
+- Distinguish source-code behavior, owner-reported device results, CI results
+  and independently observed production state.
+- Treat deployment paths, image tags, hostnames, container names and secret
+  names as operationally sensitive facts that must be re-verified before use.
+- Never include real tokens, credentials, personal data, private calendar
+  URLs, private key material or backup contents.
+- Update this index when adding, renaming or removing documentation.
+- Historical QA and implementation records should be labeled historical,
+  not silently rewritten to imply they describe the current release.

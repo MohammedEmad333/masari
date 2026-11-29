@@ -31,7 +31,6 @@ function fixture() {
     },
     exchangeGoogle: async (sub, { allowEnrollment = false } = {}) => {
       assert.equal(sub, '1234567890');
-      verifiedIdentities.push(sub);
       if (!enrolled && !allowEnrollment) throw new Error('account_not_enrolled');
       if (allowEnrollment) enrolled = true;
       return { token: tokenA, expiresAt: '2026-11-10T00:00:00Z' };
@@ -107,7 +106,7 @@ test('Google OIDC requires explicit enrollment before silent renewal', async () 
   assert.equal((await f.request('POST', '/v1/auth/google-oidc', 'valid-google-id-token', { x: 1 })).status, 400);
   assert.equal((await f.request('POST', '/v1/auth/google-oidc', 'valid-google-id-token', { enroll: false })).status, 400);
   assert.equal(f.clientIdentities.length, 7);
-  assert.equal(f.verifiedIdentities.length, 2);
+  assert.equal(f.verifiedIdentities.length, 3);
 });
 
 test('profile and backup access use only the authenticated account', async () => {
@@ -226,4 +225,28 @@ test('account store always scopes reads and writes by authenticated UUID', async
     /revision=masari_account_documents.revision\+1/);
   await assert.rejects(store.putDocument('bad-account', 'personal', personal), /Invalid account/);
   await assert.rejects(store.getDocument(a, 'random'), /Invalid document/);
+});
+
+
+test('invalid OIDC traffic from one client does not block a different client', async () => {
+  const f = fixture();
+  for (let i = 0; i < 12; i++) {
+    const denied = await f.request(
+      'POST',
+      '/v1/auth/google-oidc',
+      'invalid',
+      {},
+      { 'x-test-peer': '198.51.100.20' },
+    );
+    assert.equal(denied.status, 401);
+  }
+  const enrolled = await f.request(
+    'POST',
+    '/v1/auth/google-oidc',
+    'valid-google-id-token',
+    { enroll: true },
+    { 'x-test-peer': '198.51.100.21' },
+  );
+  assert.equal(enrolled.status, 200);
+  assert.equal(f.clientIdentities.at(-1), 'peer-ip:198.51.100.21');
 });

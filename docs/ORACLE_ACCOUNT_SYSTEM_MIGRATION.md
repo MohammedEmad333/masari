@@ -1,41 +1,54 @@
 # Masari accounts on Oracle: Firebase-free architecture
 
-## Current target architecture
+## Current application architecture
 
-Masari uses Google OpenID Connect only to establish identity. The Oracle
-accounts API verifies the Google token and issues an opaque, short-lived
-session. Account profiles, session hashes, personal task/plan backups,
-encrypted calendar backups and AI quota counters are stored in the
-Masari-owned PostgreSQL database.
+Google OpenID Connect is used only to establish identity. The Oracle Accounts
+API verifies the Google token and issues an opaque, short-lived session.
+Account profiles, session hashes, personal task/plan backups, encrypted
+calendar backups and AI quota counters are stored in the Masari-owned
+PostgreSQL database.
 
 The Android application has no Firebase Core, Firebase Authentication,
-Firebase App Check or Cloud Firestore dependencies. The AI proxy accepts only
+Firebase App Check or Cloud Firestore runtime dependency. The AI proxy accepts
 Oracle sessions and PostgreSQL is its only quota backend.
 
 ## Data and migration safety
 
 Local Moodle ICS links, task cache, study plans, reminders and library files
 remain local. Calendar links are encrypted on the device before an optional
-Oracle backup.
+Oracle backup. Personal task/plan backup and automatic sync are separate
+account features and must be tested with disposable accounts before release.
 
 Existing Firestore documents are not deleted or migrated automatically. The
-new app cannot access legacy Firestore backups. Users who need them should
-restore/export with a legacy Masari build before installing the Firebase-free
-release, then verify the Oracle backup. No cloud records are deleted by this
-repository change.
+current application cannot access legacy Firestore backups. Users who need
+them should export/restore with a compatible legacy build before moving to
+the Firebase-free release, then verify the corresponding Oracle backup. No
+cloud records are deleted by this source migration.
 
-## Production rollout gate
+## Production status and evidence
 
-This source migration does not deploy the Oracle VM, update Caddy, provision
-PostgreSQL, change DNS or modify production records. Before publishing an APK,
-verify:
+The repository's production operations record in
+[`server/ai-proxy/ORACLE_DEPLOYMENT.md`](../server/ai-proxy/ORACLE_DEPLOYMENT.md)
+describes a deployed Oracle/PostgreSQL topology and reports successful
+Google sign-in, AI, backup/restore, two-device sync and isolated database
+restore checks. Treat those as recorded deployment evidence, not a live
+health check performed by reading this source file. Re-verify the actual host,
+running image revisions, database volume and endpoints before any new rollout.
 
-1. The account API and AI proxy use the same Masari PostgreSQL database.
-2. Google OIDC audience and signing identities match the official Android app.
-3. Oracle sessions can be issued, renewed, revoked and deleted correctly.
-4. Personal backups and encrypted calendar backups round-trip across devices.
-5. PostgreSQL quotas persist and reject over-limit requests.
-6. Android physical-device tests pass for sign-in, sign-out, offline use,
-   reminders, backups and the AI assistant.
+## Required rollout and regression checks
 
-Do not claim the production migration is complete until those checks pass.
+1. Confirm the Accounts API and AI proxy use the same Masari PostgreSQL
+   database, never an EduBridge database.
+2. Confirm Google OIDC audience and signing identities match the official
+   Android application.
+3. Test session issuance, expiry, revocation, sign-out and account deletion.
+4. Test personal backups, revision conflicts and encrypted calendar backup
+   round-trips across devices.
+5. Confirm PostgreSQL quota reservations persist and reject over-limit calls.
+6. Test sign-in, sign-out, offline use, reminders, backups and the assistant
+   on physical Android devices.
+7. Preserve the existing Android application ID, signing identity and local
+   storage compatibility.
+
+A source merge or green CI run does not deploy the Oracle VM, update Caddy,
+provision PostgreSQL, change DNS or prove the live production revision.

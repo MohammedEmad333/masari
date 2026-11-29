@@ -11,6 +11,7 @@ services:
     user: "${MASARI_UID:-1000}:${MASARI_GID:-1000}"
     environment:
       NODE_ENV: production
+      MASARI_TRUST_PROXY: "true"
       TOKENROUTER_API_KEY_FILE: /run/secrets/tokenrouter_api_key
       HOST: 0.0.0.0
       PORT: "8096"

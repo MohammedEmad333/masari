@@ -1,6 +1,7 @@
-// Disabled-by-default pairing HTTP boundary. Deployment must additionally
-// enforce rate limits at the reverse proxy / shared store before enabling.
-// No credentials, IPs, or tokens are logged.
+import { clientIdentity } from './client_identity.mjs';
+
+// Pairing HTTP boundary. Forwarded addresses are used only behind a trusted
+// reverse proxy that overwrites X-Forwarded-For. No credentials or IPs logged.
 export function createPairingHandler({
   redeemCode,
   reserveAttempt,
@@ -8,6 +9,7 @@ export function createPairingHandler({
   now = () => Date.now(),
   perWindow = 5,
   windowMs = 60000,
+  trustProxy = false,
 } = {}) {
   if (typeof redeemCode !== 'function') throw new TypeError('redeemCode required');
   if (enabled && typeof reserveAttempt !== 'function') {
@@ -36,9 +38,9 @@ export function createPairingHandler({
       reply(res, 405, { error: 'method_not_allowed' });
       return true;
     }
-    // Only trust the TCP peer, not caller-controlled forwarding headers.
-    // Production deployments also require edge-wide anti-abuse controls.
-    const identity = req.socket.remoteAddress || 'unknown';
+    // Only use forwarded client addresses when this service is behind the
+    // trusted Caddy proxy. Otherwise ignore all caller-supplied XFF headers.
+    const identity = clientIdentity(req, { trustProxy });
     try {
       await reserveAttempt(identity);
     } catch (error) {

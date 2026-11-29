@@ -28,6 +28,18 @@ Keep database and provider credentials in protected files under the server's
 private directory. Never commit them, include them in the APK, or paste them
 into logs.
 
+## Reverse-proxy client identity
+
+The Oracle Accounts API and AI pairing endpoint use a per-client PostgreSQL
+rate limit before expensive authentication/pairing work. In the production
+Compose files, `MASARI_TRUST_PROXY=true` is enabled because both services are
+bound to localhost and reached through the trusted Caddy reverse proxy.
+Caddy must overwrite/append `X-Forwarded-For`; the service uses the rightmost
+valid address observed by Caddy. Never expose the Node ports directly or set
+`MASARI_TRUST_PROXY=true` when untrusted clients can reach the service
+without passing through that proxy. When proxy trust is disabled, the service
+uses the TCP peer address and ignores forwarded headers.
+
 ## Quotas and privacy
 
 The PostgreSQL quota engine atomically enforces per-minute, per-day and global

@@ -13,6 +13,7 @@ services:
     user: "1001:1001"
     environment:
       NODE_ENV: production
+      MASARI_TRUST_PROXY: "true"
       HOST: 0.0.0.0
       PORT: "8098"
       MASARI_POSTGRES_HOST: masari-ai-postgres

@@ -40,8 +40,8 @@ const exchangeGoogleOidc = createGoogleOidcAccounts({
 });
 const exchangeGoogle = (sub, { allowEnrollment = false } = {}) =>
   exchangeGoogleOidc(sub, { createIfMissing: allowEnrollment });
-const reserveGlobal = createPairingRateLimiter({
-  pool, maxAttempts: 100, windowSeconds: 60,
+const reserveClient = createPairingRateLimiter({
+  pool, maxAttempts: 30, windowSeconds: 60,
 });
 const reserveIdentity = createPairingRateLimiter({
   pool, maxAttempts: 5, windowSeconds: 60,
@@ -51,8 +51,9 @@ const handler = createOracleAccountHandler({
   revokeSession: sessions.revoke,
   verifyGoogle,
   exchangeGoogle,
-  reserveGlobal: () => reserveGlobal('masari-accounts-google-global'),
+  reserveClient: identity => reserveClient('masari-accounts-google-ip:' + identity),
   reserveIdentity: sub => reserveIdentity('masari-accounts-google:' + sub),
+  trustProxy: process.env.MASARI_TRUST_PROXY === 'true',
   store: createOracleAccountStore({ pool }),
 });
 const host = process.env.HOST || '127.0.0.1';

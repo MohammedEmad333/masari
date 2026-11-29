@@ -89,6 +89,21 @@ After deployment, inspect container status and sanitized logs. Verify the
 running image/revision, not just the HTTP health endpoint. A successful
 `/health` response proves process health only.
 
+## Reverse-proxy rate-limit identity
+
+The production Compose configuration sets `MASARI_TRUST_PROXY=true`.
+This is safe only while the Accounts API and AI proxy remain bound to
+localhost and public traffic reaches them through the trusted Caddy proxy.
+Caddy must overwrite/append the `X-Forwarded-For` header; the Node services
+use the rightmost valid address in that header. Do not publish the Node
+container ports on a public interface, and do not enable proxy trust if a
+client can bypass Caddy. If the topology changes, disable proxy trust until
+the trusted proxy chain is re-reviewed.
+
+Google OIDC sign-in now has a bounded per-client limit plus a separate
+per-verified-Google-subject limit. Invalid bearer tokens cannot consume a
+single shared global sign-in bucket and lock out all users.
+
 ## Functional checks
 
 - Unauthenticated `/v1/assistant/ask` and account-protected endpoints reject

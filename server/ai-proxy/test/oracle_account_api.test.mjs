@@ -19,7 +19,8 @@ function fixture() {
   const profiles = new Map();
   const revoked = new Set();
   let accountDeleted = false;
-  let globalCount = 0;
+  const clientIdentities = [];
+  const verifiedIdentities = [];
   let enrolled = false;
   const handler = createOracleAccountHandler({
     authenticate: async token => revoked.has(token) ? null :
@@ -34,8 +35,8 @@ function fixture() {
       if (allowEnrollment) enrolled = true;
       return { token: tokenA, expiresAt: '2026-11-10T00:00:00Z' };
     },
-    reserveGlobal: async () => { globalCount++; },
-    reserveIdentity: async sub => { assert.equal(sub, '1234567890'); },
+    reserveClient: async identity => { clientIdentities.push(identity); },
+    reserveIdentity: async sub => { assert.equal(sub, '1234567890'); verifiedIdentities.push(sub); },
     revokeSession: async token => { revoked.add(token); },
     store: {
       getProfile: async id => ({ accountId: id, displayName: profiles.get(id) ?? null }),
@@ -78,6 +79,7 @@ function fixture() {
     const input = Readable.from(value ? [Buffer.from(value)] : []);
     input.method = method;
     input.url = path;
+    input.socket = { remoteAddress: headers['x-test-peer'] || '192.0.2.10' };
     input.headers = {
       ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       ...(token ? { authorization: 'Bearer ' + token } : {}),
@@ -91,7 +93,7 @@ function fixture() {
     await handler(input, output);
     return { status: output.statusCode, body: output.data };
   }
-  return { request, revoked, documents, profiles, get deleted() { return accountDeleted; }, get globalCount() { return globalCount; } };
+  return { request, revoked, documents, profiles, clientIdentities, verifiedIdentities, get deleted() { return accountDeleted; } };
 }
 
 test('Google OIDC requires explicit enrollment before silent renewal', async () => {
@@ -103,7 +105,8 @@ test('Google OIDC requires explicit enrollment before silent renewal', async () 
   assert.equal((await f.request('POST', '/v1/auth/google-oidc', 'valid-google-id-token', { uid: b })).status, 413);
   assert.equal((await f.request('POST', '/v1/auth/google-oidc', 'valid-google-id-token', { x: 1 })).status, 400);
   assert.equal((await f.request('POST', '/v1/auth/google-oidc', 'valid-google-id-token', { enroll: false })).status, 400);
-  assert.equal(f.globalCount, 7);
+  assert.equal(f.clientIdentities.length, 7);
+  assert.equal(f.verifiedIdentities.length, 3);
 });
 
 test('profile and backup access use only the authenticated account', async () => {
@@ -222,4 +225,28 @@ test('account store always scopes reads and writes by authenticated UUID', async
     /revision=masari_account_documents.revision\+1/);
   await assert.rejects(store.putDocument('bad-account', 'personal', personal), /Invalid account/);
   await assert.rejects(store.getDocument(a, 'random'), /Invalid document/);
+});
+
+
+test('invalid OIDC traffic from one client does not block a different client', async () => {
+  const f = fixture();
+  for (let i = 0; i < 12; i++) {
+    const denied = await f.request(
+      'POST',
+      '/v1/auth/google-oidc',
+      'invalid',
+      {},
+      { 'x-test-peer': '198.51.100.20' },
+    );
+    assert.equal(denied.status, 401);
+  }
+  const enrolled = await f.request(
+    'POST',
+    '/v1/auth/google-oidc',
+    'valid-google-id-token',
+    { enroll: true },
+    { 'x-test-peer': '198.51.100.21' },
+  );
+  assert.equal(enrolled.status, 200);
+  assert.equal(f.clientIdentities.at(-1), 'peer-ip:198.51.100.21');
 });

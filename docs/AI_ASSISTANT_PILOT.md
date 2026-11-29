@@ -1,23 +1,42 @@
-# Masari assistant
+# Masari study assistant
 
-The online study assistant is an Oracle-authenticated service, not a local
-calendar agent. It does not read the user's Moodle calendar, local tasks,
-notes, tokens or backup contents. It receives only the text the student
-explicitly submits, its selected language and a consent flag.
+The study assistant is an optional, text-only external AI feature. It is not a
+local calendar agent and does not have access to Moodle calendars, local tasks,
+study plans, notes, private links, tokens or backup contents.
 
-The Android app sends requests to the public HTTPS endpoint configured by
-MASARI_AI_PROXY_URL. The request uses an Oracle-issued short-lived bearer
-session. No Firebase ID token, App Check token or provider API key is embedded
-in the APK.
+## User-visible behavior
 
-## Security and limits
+- The assistant sends a request only after the student explicitly taps Send.
+- The client sends the submitted message and selected language to the configured
+  HTTPS endpoint. It also sends a fixed `consent: true` request field after
+  that explicit action; this is protocol metadata, not a separate checkbox.
+- The client requires a valid Oracle-issued session and sends it as a bearer
+  credential.
+- The current client limits a message to 500 characters and screens obvious
+  URLs and credential-like strings before sending.
+- The chat history shown in the screen is held in the current screen state;
+  it is not read from Masari task or calendar storage.
 
-- The client rejects obvious URLs and credential-like strings before sending.
-- The server verifies Oracle sessions against PostgreSQL and enforces durable
-  per-user and global request quotas in PostgreSQL.
-- The proxy does not log prompts, bearer tokens or provider response bodies.
-- TokenRouter remains a third-party model provider. Configure provider-side
-  spending limits and review its retention and privacy terms.
+## Server behavior
+
+The AI proxy authenticates Oracle sessions against PostgreSQL, reserves
+per-account durable quota in PostgreSQL, then forwards only the question and
+language to TokenRouter. The server system instruction tells the model not to
+claim access to user calendars/tasks or to claim it has changed or scheduled
+anything.
+
+The proxy does not log prompts, bearer tokens or provider response bodies.
+Provider-side spending limits and retention/privacy terms must be configured
+and reviewed separately.
+
+## Limits and safety
+
 - The assistant cannot create, edit, complete or reschedule Masari tasks.
+- It cannot inspect Moodle or personal backup data.
+- Prompt screening is defense in depth, not a guarantee that every sensitive
+  detail can be detected. Do not submit passwords, private links, tokens,
+  personal identifiers or confidential information.
+- CI tests and server health checks do not replace real-device verification
+  of sign-in, session expiry, quota enforcement and the user-visible send flow.
 
-Run Flutter tests and the Node/PostgreSQL CI suite before publishing.
+Run Flutter tests and the Node/PostgreSQL CI suite before publishing changes.

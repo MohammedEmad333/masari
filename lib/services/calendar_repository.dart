@@ -427,7 +427,7 @@ class CalendarRepository {
     // iCalendar is UTF-8. Some Moodle sites omit a charset on text/plain.
     final calendarBody = utf8
         .decode(bytes.takeBytes(), allowMalformed: true)
-        .replaceFirst('\\uFEFF', '')
+        .replaceFirst('\uFEFF', '')
         .trim();
     if (!calendarBody.startsWith('BEGIN:VCALENDAR') ||
         !calendarBody.endsWith('END:VCALENDAR')) {
@@ -446,7 +446,7 @@ class CalendarRepository {
         );
       }
       if (RegExp(
-        r'<!doctype\\s+html\\b|<html\\b|<form\\b',
+        r'<!doctype\s+html\b|<html\b|<form\b',
         caseSensitive: false,
       ).hasMatch(calendarBody)) {
         throw const CalendarSyncException(

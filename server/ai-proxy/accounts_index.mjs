@@ -9,6 +9,7 @@ import { createGoogleOidcAccounts, GOOGLE_OIDC_ACCOUNT_SCHEMA } from './oracle_g
 import { createPairingRateLimiter, PAIRING_RATE_SCHEMA } from './oracle_pairing_rate.mjs';
 import { createOracleAccountStore, ACCOUNT_DATA_SCHEMA } from './oracle_account_store.mjs';
 import { createOracleAccountHandler } from './oracle_account_api.mjs';
+import { clientIdentity } from './client_identity.mjs';
 
 const passwordFile = process.env.MASARI_POSTGRES_PASSWORD_FILE;
 const connectionString = process.env.MASARI_POSTGRES_URL;
@@ -40,8 +41,8 @@ const exchangeGoogleOidc = createGoogleOidcAccounts({
 });
 const exchangeGoogle = (sub, { allowEnrollment = false } = {}) =>
   exchangeGoogleOidc(sub, { createIfMissing: allowEnrollment });
-const reserveGlobal = createPairingRateLimiter({
-  pool, maxAttempts: 100, windowSeconds: 60,
+const reserveClient = createPairingRateLimiter({
+  pool, maxAttempts: 30, windowSeconds: 60,
 });
 const reserveIdentity = createPairingRateLimiter({
   pool, maxAttempts: 5, windowSeconds: 60,
@@ -51,8 +52,9 @@ const handler = createOracleAccountHandler({
   revokeSession: sessions.revoke,
   verifyGoogle,
   exchangeGoogle,
-  reserveGlobal: () => reserveGlobal('masari-accounts-google-global'),
+  reserveClient: identity => reserveClient('masari-accounts-google-ip:' + identity),
   reserveIdentity: sub => reserveIdentity('masari-accounts-google:' + sub),
+  trustProxy: process.env.MASARI_TRUST_PROXY === 'true',
   store: createOracleAccountStore({ pool }),
 });
 const host = process.env.HOST || '127.0.0.1';

@@ -105,7 +105,7 @@ void main() {
       throwsFormatException,
     );
   });
-}
+
 
   test('rejects oversized declared expansion before ZIP decompression', () async {
     final manifest = utf8.encode(jsonEncode({
@@ -124,7 +124,7 @@ void main() {
         break;
       }
     }
-    expect(centralDirectory, isNonNegative);
+    expect(centralDirectory, greaterThanOrEqualTo(0));
     view.setUint32(
       centralDirectory + 24,
       CourseZipBundle.maxExpandedBytes + 1,
@@ -146,3 +146,4 @@ void main() {
     );
     expect(await library.load(), isEmpty);
   });
+}

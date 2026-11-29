@@ -502,26 +502,31 @@ void main() {
     expect(await CalendarRepository().loadTaskReminderOffsets(), isEmpty);
   });
 
-  test('chunked oversized Moodle response is stopped before full buffering', () async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('deadline_cache_v2', 'previous-cache');
-    final limit = CalendarRepository.maxCalendarResponseBytes;
-    final client = _ChunkedCalendarClient([
-      List<int>.filled(limit, 65),
-      [65],
-    ]);
-    final repository = CalendarRepository(client: client);
-    await expectLater(
-      repository.sync(calendarUrl: 'https://moodle.example/calendar.ics'),
-      throwsA(isA<CalendarSyncException>().having(
-        (error) => error.message,
-        'message',
-        contains('5 MiB safety limit'),
-      )),
-    );
-    expect(prefs.getString('deadline_cache_v2'), 'previous-cache');
-    client.close();
-  });
+  test(
+    'chunked oversized Moodle response is stopped before full buffering',
+    () async {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('deadline_cache_v2', 'previous-cache');
+      final limit = CalendarRepository.maxCalendarResponseBytes;
+      final client = _ChunkedCalendarClient([
+        List<int>.filled(limit, 65),
+        [65],
+      ]);
+      final repository = CalendarRepository(client: client);
+      await expectLater(
+        repository.sync(calendarUrl: 'https://moodle.example/calendar.ics'),
+        throwsA(
+          isA<CalendarSyncException>().having(
+            (error) => error.message,
+            'message',
+            contains('5 MiB safety limit'),
+          ),
+        ),
+      );
+      expect(prefs.getString('deadline_cache_v2'), 'previous-cache');
+      client.close();
+    },
+  );
 
 
 }

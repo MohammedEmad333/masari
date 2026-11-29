@@ -527,6 +527,4 @@ void main() {
       client.close();
     },
   );
-
-
 }

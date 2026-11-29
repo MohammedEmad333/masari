@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.4.3
+
+- Harden Google OIDC sign-in against unauthenticated rate-limit exhaustion with bounded per-client and verified-subject limits.
+- Isolate device-pairing rate limits by client address behind the explicitly trusted Caddy proxy; ignore untrusted forwarding headers.
+- Inspect ZIP central-directory metadata before decompression and reject oversized, unsupported or malformed archives before allocating expanded content.
+- Stream Moodle calendar downloads with a 5 MiB response limit, including chunked responses without Content-Length, while preserving the previous cache on rejection.
+- Add regression coverage for sign-in isolation, trusted-proxy pairing, oversized ZIP declarations and oversized chunked calendar responses.
+
+
 ## 2.4.2
 
 - Move the Add task action from the top of the Tasks screen to a full-width button at the bottom of the task list.

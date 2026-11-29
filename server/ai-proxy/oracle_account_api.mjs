@@ -115,6 +115,14 @@ export function createOracleAccountHandler({
         return reply(res, 400, { error: 'invalid_body' });
       }
       const allowEnrollment = body.value.enroll === true;
+      // A bounded per-client bucket protects the verifier without letting one
+      // unauthenticated source consume a shared global sign-in allowance.
+      try {
+        await reserveClient(clientIdentity(req, { trustProxy }));
+      } catch (e) {
+        return reply(res, e?.code === 'pairing_rate_exceeded' ? 429 : 503,
+          { error: e?.code === 'pairing_rate_exceeded' ? 'rate_limited' : 'service_unavailable' });
+      }
       let identity;
       try { identity = await verifyGoogle(bearer); } catch {
         return reply(res, 401, { error: 'invalid_authentication' });

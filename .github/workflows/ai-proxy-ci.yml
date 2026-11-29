@@ -26,6 +26,7 @@ jobs:
           node --check server/ai-proxy/index.mjs
           node --check server/ai-proxy/accounts_index.mjs
           node --check server/ai-proxy/oracle_account_api.mjs
+          node --check server/ai-proxy/client_identity.mjs
           node --check server/ai-proxy/oracle_account_store.mjs
           node --check server/ai-proxy/core.mjs
           node --check server/ai-proxy/postgres_quota.mjs

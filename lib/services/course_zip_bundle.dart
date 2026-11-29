@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:archive/archive_io.dart';
 import 'package:path_provider/path_provider.dart';
@@ -15,6 +16,83 @@ class CourseZipBundle {
   static const maxExpandedBytes = 100 * 1024 * 1024;
   static const maxFiles = 300;
   static const maxChapters = 100;
+
+  // Inspect the central directory before the archive package inflates data.
+  // Reject ZIP64/multi-disk/encrypted entries and oversized expansion first.
+  static Future<Archive> _decodeBounded(File zip) async {
+    final bytes = await zip.readAsBytes();
+    if (bytes.length > maxArchiveBytes) {
+      throw const FormatException('ZIP exceeds size limit');
+    }
+    final data = ByteData.sublistView(Uint8List.fromList(bytes));
+    final minimum = bytes.length > 65557 ? bytes.length - 65557 : 0;
+    var end = -1;
+    for (var offset = bytes.length - 22; offset >= minimum; offset--) {
+      if (data.getUint32(offset, Endian.little) == 0x06054b50) {
+        final commentLength = data.getUint16(offset + 20, Endian.little);
+        if (offset + 22 + commentLength == bytes.length) {
+          end = offset;
+          break;
+        }
+      }
+    }
+    if (end < 0) throw const FormatException('Invalid ZIP directory');
+    final disk = data.getUint16(end + 4, Endian.little);
+    final directoryDisk = data.getUint16(end + 6, Endian.little);
+    final diskEntries = data.getUint16(end + 8, Endian.little);
+    final totalEntries = data.getUint16(end + 10, Endian.little);
+    final directorySize = data.getUint32(end + 12, Endian.little);
+    final directoryOffset = data.getUint32(end + 16, Endian.little);
+    if (disk != 0 || directoryDisk != 0 || diskEntries != totalEntries ||
+        totalEntries > maxFiles + 1 ||
+        directorySize == 0xffffffff || directoryOffset == 0xffffffff ||
+        directoryOffset + directorySize > end) {
+      throw const FormatException('Unsupported or unsafe ZIP directory');
+    }
+    var cursor = directoryOffset;
+    var expanded = 0;
+    for (var index = 0; index < totalEntries; index++) {
+      if (cursor + 46 > directoryOffset + directorySize ||
+          data.getUint32(cursor, Endian.little) != 0x02014b50) {
+        throw const FormatException('Invalid ZIP entry directory');
+      }
+      final flags = data.getUint16(cursor + 8, Endian.little);
+      final method = data.getUint16(cursor + 10, Endian.little);
+      final compressed = data.getUint32(cursor + 20, Endian.little);
+      final uncompressed = data.getUint32(cursor + 24, Endian.little);
+      final nameLength = data.getUint16(cursor + 28, Endian.little);
+      final extraLength = data.getUint16(cursor + 30, Endian.little);
+      final commentLength = data.getUint16(cursor + 32, Endian.little);
+      final startDisk = data.getUint16(cursor + 34, Endian.little);
+      final recordLength = 46 + nameLength + extraLength + commentLength;
+      if (nameLength == 0 || cursor + recordLength > directoryOffset + directorySize ||
+          (flags & 0x0001) != 0 || (method != 0 && method != 8) ||
+          compressed == 0xffffffff || uncompressed == 0xffffffff ||
+          startDisk != 0) {
+        throw const FormatException('Unsupported or unsafe ZIP entry');
+      }
+      expanded += uncompressed;
+      if (expanded > maxExpandedBytes) {
+        throw const FormatException('ZIP expands beyond safety limit');
+      }
+      cursor += recordLength;
+    }
+    if (cursor != directoryOffset + directorySize) {
+      throw const FormatException('Invalid ZIP directory length');
+    }
+    final archive = ZipDecoder().decodeBytes(bytes);
+    if (archive.files.length != totalEntries) {
+      throw const FormatException('ZIP entry count mismatch');
+    }
+    var actualExpanded = 0;
+    for (final entry in archive.files) {
+      actualExpanded += entry.size;
+      if (actualExpanded > maxExpandedBytes) {
+        throw const FormatException('ZIP expands beyond safety limit');
+      }
+    }
+    return archive;
+  }
 
   static Future<File> exportCourse(LocalCourse course) async {
     final cache = await getTemporaryDirectory();
@@ -71,7 +149,7 @@ class CourseZipBundle {
     if (await zip.length() > maxArchiveBytes) {
       throw const FormatException('ZIP exceeds size limit');
     }
-    final archive = ZipDecoder().decodeBytes(await zip.readAsBytes());
+    final archive = await _decodeBounded(zip);
     if (archive.files.length > maxFiles + 1) {
       throw const FormatException('Too many ZIP entries');
     }
@@ -144,7 +222,7 @@ class CourseZipBundle {
     if (await zip.length() > maxArchiveBytes) {
       throw const FormatException('ZIP exceeds size limit');
     }
-    final archive = ZipDecoder().decodeBytes(await zip.readAsBytes());
+    final archive = await _decodeBounded(zip);
     if (archive.files.length > maxFiles + 1) {
       throw const FormatException('Too many ZIP entries');
     }

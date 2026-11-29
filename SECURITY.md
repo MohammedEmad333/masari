@@ -1,43 +1,53 @@
-# Security Policy
+# Masari Security Policy
 
 ## Supported versions
 
-Security fixes are targeted at the latest published release and the current `main` branch.
+Security fixes are targeted at the latest published Masari release and the current `main` branch. Older releases may not receive fixes.
 
-| Version | Supported |
+| Version | Support |
 | --- | --- |
-| 2.0.x | Yes |
-| Older versions | No guaranteed fixes |
+| Latest published release | Security fixes targeted |
+| Current `main` | Security fixes targeted |
+| Older releases | No guaranteed fixes |
 
 ## Reporting a vulnerability
 
-Please do **not** publish sensitive vulnerability details, private Moodle calendar URLs, tokens, credentials, or signing material in a public issue.
+Please do **not** publish sensitive vulnerability details, private Moodle calendar URLs, tokens, credentials, account data, database backups or signing material in a public issue.
 
 Use GitHub's private vulnerability reporting feature for this repository when available. If private reporting is unavailable, contact the repository owner privately and provide only the minimum information needed to reproduce the issue.
 
 A useful report includes:
 
-- affected version or commit;
-- affected Android version/device when relevant;
-- clear reproduction steps;
+- affected release, commit or server component;
+- affected Android version/device or server runtime when relevant;
+- concise reproduction steps using synthetic data;
 - expected and actual behavior;
-- security impact;
-- whether a private Moodle calendar token or other secret may have been exposed.
+- security impact and realistic attack prerequisites;
+- whether any secret or personal data may have been exposed.
 
 ## Sensitive data model
 
-Moodle Reminder does not request Moodle credentials. The main application secret is the private Moodle iCalendar export URL because it contains a token capable of reading the exported calendar.
-
-The application stores that URL through `flutter_secure_storage`. Reports involving token disclosure, insecure persistence, logs containing the calendar URL, or unintended sharing of cached Moodle data should be treated as security-sensitive.
+- The private Moodle iCalendar export URL contains a token that can read the exported calendar. It is stored using Android secure storage.
+- Optional Oracle account sessions are short-lived bearer credentials. The app stores them securely; the server stores token hashes.
+- PostgreSQL contains account mappings, session records, user-owned backup data and durable AI quota records.
+- Moodle calendar URLs are encrypted on-device before optional Oracle backup.
+- The AI proxy forwards only the explicitly submitted question and language. It must not log prompts, bearer tokens or provider response bodies.
+- Provider API keys and PostgreSQL passwords are server-side secrets and must never be committed, bundled in the APK or pasted into logs.
 
 ## Scope examples
 
-Examples of issues that should be reported privately include:
+Report privately:
 
-- exposure of a private Moodle calendar URL or token;
-- insecure storage or logging of secrets;
-- unintended access to another user's cached deadline data;
-- notification payloads exposing unexpected sensitive information;
-- vulnerabilities in update or release artifacts that could lead to tampering.
+- exposure of a private Moodle calendar URL, Oracle bearer session or provider/database secret;
+- insecure storage, transmission or logging of credentials;
+- cross-account access to tasks, plans, backups or quota records;
+- authentication, authorization or session-revocation bypasses;
+- backup/restore flaws that expose or overwrite another user's data;
+- release or update artifacts that could enable tampering;
+- unintended disclosure of private data through notifications or diagnostics.
 
-General bugs, feature requests, UI problems, and non-sensitive parser issues can use the public issue templates.
+General UI bugs, feature requests and non-sensitive parser issues can use the public issue templates.
+
+## Safe testing
+
+Use disposable accounts, synthetic calendar feeds and isolated databases. Do not test destructive operations against production data without an approved maintenance and recovery plan. Never run cleanup commands that remove persistent production database volumes as part of routine diagnosis.

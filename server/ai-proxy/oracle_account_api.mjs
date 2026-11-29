@@ -101,6 +101,16 @@ export function createOracleAccountHandler({
     ]);
     const exchange = path === '/v1/auth/google-oidc';
     if (!exchange && !authorized.has(path)) return reply(res, 404, { error: 'not_found' });
+    if (exchange && req.method === 'POST') {
+      // Rate-limit even malformed/anonymous requests, scoped to the trusted
+      // client identity rather than one global bucket shared by all users.
+      try {
+        await reserveClient(clientIdentity(req, { trustProxy }));
+      } catch (e) {
+        return reply(res, e?.code === 'pairing_rate_exceeded' ? 429 : 503,
+          { error: e?.code === 'pairing_rate_exceeded' ? 'rate_limited' : 'service_unavailable' });
+      }
+    }
 
     const header = req.headers.authorization;
     if (typeof header !== 'string' || !header.startsWith('Bearer ') ||
@@ -117,14 +127,6 @@ export function createOracleAccountHandler({
         return reply(res, 400, { error: 'invalid_body' });
       }
       const allowEnrollment = body.value.enroll === true;
-      // A bounded per-client bucket protects the verifier without letting one
-      // unauthenticated source consume a shared global sign-in allowance.
-      try {
-        await reserveClient(clientIdentity(req, { trustProxy }));
-      } catch (e) {
-        return reply(res, e?.code === 'pairing_rate_exceeded' ? 429 : 503,
-          { error: e?.code === 'pairing_rate_exceeded' ? 'rate_limited' : 'service_unavailable' });
-      }
       let identity;
       try { identity = await verifyGoogle(bearer); } catch {
         return reply(res, 401, { error: 'invalid_authentication' });

@@ -23,7 +23,7 @@ class AiAssistantClient {
   }) : _http = client ?? http.Client(),
        _ownsClient = client == null,
        _endpoint = endpoint ?? Uri.tryParse(configuredUrl),
-       _oracleSessionProvider = oracleSessionProvider ?? _currentOracleSession;
+       _oracleSessionProvider = oracleSessionProvider ?? _ensureOracleSession;
 
   static const configuredUrl = String.fromEnvironment('MASARI_AI_PROXY_URL');
   static bool get isConfigured => _validEndpoint(Uri.tryParse(configuredUrl));
@@ -42,11 +42,11 @@ class AiAssistantClient {
       !uri.hasFragment &&
       uri.path == '/v1/assistant/ask';
 
-  static Future<OracleAiSession?> _currentOracleSession() async {
+  static Future<OracleAiSession?> _ensureOracleSession() async {
     if (!OracleAccountClient.enabled) return OracleAiSessionStore().read();
     final account = OracleAccountClient();
     try {
-      return await account.currentSession();
+      return await account.ensureValidSession();
     } finally {
       account.dispose();
     }
@@ -77,7 +77,7 @@ class AiAssistantClient {
     try {
       session = await _oracleSessionProvider();
     } catch (_) {
-      throw const AiAssistantException('session_storage_error');
+      throw const AiAssistantException('network_error');
     }
     if (session == null || !session.isValid) {
       throw const AiAssistantException('sign_in_required');

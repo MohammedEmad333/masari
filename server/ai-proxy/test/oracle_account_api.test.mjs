@@ -13,7 +13,7 @@ const calendar = {
   version: 1, salt: 'YWJj', nonce: 'YWJj', ciphertext: 'YWJj', mac: 'YWJj',
 };
 
-function fixture() {
+function fixture({ reserveRefresh, refreshSession, revokeRefreshSession } = {}) {
   const documents = new Map();
   const revisions = new Map();
   const profiles = new Map();
@@ -38,6 +38,9 @@ function fixture() {
     reserveClient: async identity => { clientIdentities.push(identity); },
     reserveIdentity: async sub => { assert.equal(sub, '1234567890'); verifiedIdentities.push(sub); },
     revokeSession: async token => { revoked.add(token); },
+    reserveRefresh: reserveRefresh ?? (async () => {}),
+    refreshSession: refreshSession ?? (async () => null),
+    revokeRefreshSession: revokeRefreshSession ?? (async () => {}),
     store: {
       getProfile: async id => ({ accountId: id, displayName: profiles.get(id) ?? null }),
       updateProfile: async (id, name) => {
@@ -102,7 +105,7 @@ test('Google OIDC requires explicit enrollment before silent renewal', async () 
   assert.equal((await f.request('POST', '/v1/auth/google-oidc', 'valid-google-id-token', { enroll: true })).status, 200);
   assert.equal((await f.request('POST', '/v1/auth/google-oidc', 'valid-google-id-token', {})).status, 200);
   assert.equal((await f.request('POST', '/v1/auth/google-oidc', 'invalid', {})).status, 401);
-  assert.equal((await f.request('POST', '/v1/auth/google-oidc', 'valid-google-id-token', { uid: b })).status, 413);
+  assert.equal((await f.request('POST', '/v1/auth/google-oidc', 'valid-google-id-token', { uid: b })).status, 400);
   assert.equal((await f.request('POST', '/v1/auth/google-oidc', 'valid-google-id-token', { x: 1 })).status, 400);
   assert.equal((await f.request('POST', '/v1/auth/google-oidc', 'valid-google-id-token', { enroll: false })).status, 400);
   assert.equal(f.clientIdentities.length, 7);
@@ -249,4 +252,40 @@ test('invalid OIDC traffic from one client does not block a different client', a
   );
   assert.equal(enrolled.status, 200);
   assert.equal(f.clientIdentities.at(-1), 'peer-ip:198.51.100.21');
+});
+
+test('refresh and device logout rate-limit malformed requests and hide failure details', async () => {
+  const refresh = '/v1/auth/refresh';
+  const logout = '/v1/auth/logout';
+  const token = 'msrr_' + 'f'.repeat(64);
+  const deviceKey = 'b'.repeat(64);
+  const retryKey = 'c'.repeat(64);
+  const peers = [];
+  const revoked = [];
+  const f = fixture({
+    reserveRefresh: async peer => {
+      peers.push(peer);
+      if (peers.length > 6) throw Object.assign(new Error('private'), { code: 'pairing_rate_exceeded' });
+    },
+    refreshSession: async (raw, proof) => {
+      assert.equal(raw, token);
+      assert.deepEqual(proof, { deviceKey, retryKey });
+      return { token: tokenA };
+    },
+    revokeRefreshSession: async (...args) => { revoked.push(args); },
+  });
+  assert.equal((await f.request('GET', refresh, token)).status, 405);
+  assert.equal((await f.request('POST', refresh, '', { deviceKey, retryKey })).status, 401);
+  assert.equal((await f.request('POST', refresh, token, { deviceKey })).status, 400);
+  assert.equal((await f.request('POST', refresh, token, { deviceKey, retryKey, accountId: b })).status, 400);
+  assert.deepEqual(await f.request('POST', refresh, token, { deviceKey, retryKey }), {
+    status: 200, body: { token: tokenA },
+  });
+  assert.equal((await f.request('POST', logout, token, { deviceKey, retryKey })).status, 400);
+  assert.equal((await f.request('POST', logout, token, { deviceKey })).status, 200);
+  assert.deepEqual(revoked, [[token, deviceKey]]);
+  assert.deepEqual(await f.request('POST', refresh, token, { deviceKey, retryKey }), {
+    status: 429, body: { error: 'rate_limited' },
+  });
+  assert.ok(peers.every(peer => peer === peers[0]));
 });

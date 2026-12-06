@@ -90,6 +90,30 @@ Never run `docker compose down -v`, `docker volume rm`, or
 updates must not recreate the PostgreSQL volume. Keep an independently
 stored backup outside this VM for disaster recovery.
 
+## Session rollout and backup verification
+
+1. Discover the active Compose projects, config files, working directories,
+   Git revisions, PostgreSQL identity and named volume from the authorized
+   host. Validate Compose with `config --quiet` and keep the original images.
+2. Follow the host-approved encrypted backup procedure for the dedicated
+   Masari database. Use a PostgreSQL custom-format dump, verify the encrypted
+   artifact SHA-256, and check the decrypted stream with `pg_restore --list`
+   in a restricted environment. Keep private backup files outside the
+   repository and the production volume.
+3. Restore into a new database in an isolated PostgreSQL instance. Compare
+   account, personal backup and encrypted-calendar backup counts and verify
+   representative disposable-account fixtures. Test the session migration
+   twice and confirm the legacy application still authenticates.
+4. After explicit production approval, deploy the backwards-compatible
+   Accounts API first. Its startup applies the additive migration. Test
+   original and new Android clients, a lost refresh response, device logout,
+   cross-device isolation and account deletion using disposable test accounts.
+5. Release the Flutter app only after production validation and separate
+   publication approval. Keep Caddy, DNS and the PostgreSQL volume intact.
+6. If rollback is necessary, restore the prior application images and Compose
+   definitions. Keep the additive session schema and all existing backup data.
+   Refresh temporarily pauses if the older Accounts API is active.
+
 ## Health and functional verification
 
 - GET `/health` confirms process health only.

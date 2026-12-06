@@ -1,8 +1,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 
 // Oracle-backed session storage. No bearer token or raw pairing secret is persisted.
-// This module is deliberately not wired into HTTP routes until safe enrolment and
-// abuse controls ship together; existing Firebase authentication stays intact.
+// The Accounts API and AI proxy both authenticate access tokens here.
 export const SESSION_SCHEMA = `
 CREATE TABLE IF NOT EXISTS ai_accounts (
   account_id uuid PRIMARY KEY,

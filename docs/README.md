@@ -18,7 +18,7 @@ document before using it to make a release or production decision.
 | Document | Purpose |
 | --- | --- |
 | [AI assistant](AI_ASSISTANT_PILOT.md) | Current send flow, data boundaries, authentication and limits |
-| [Google OIDC and Oracle accounts](GOOGLE_ACCOUNT_INTEGRATION.md) | Identity, sessions, account data and local-first boundaries |
+| [Google OIDC and Oracle accounts](GOOGLE_ACCOUNT_INTEGRATION.md) | Identity, access and refresh tokens, account data and local-first boundaries |
 | [Glossary](GLOSSARY.md) | Shared Masari domain and architecture terminology |
 | [Architecture decisions](adr/README.md) | Accepted architectural decisions and rationale |
 | [University SSO compatibility](university-sso-compatibility.md) | What the browser sign-in helper does and what a real SSO integration requires |
@@ -31,7 +31,7 @@ document before using it to make a release or production decision.
 | Document | Purpose |
 | --- | --- |
 | [Google Play publishing](GOOGLE_PLAY_PUBLISHING.md) | Package identity, signing, Play workflow and upload checklist |
-| [Oracle account migration](ORACLE_ACCOUNT_SYSTEM_MIGRATION.md) | Firebase-free architecture, legacy data and migration safety |
+| [Oracle account migration](ORACLE_ACCOUNT_SYSTEM_MIGRATION.md) | Firebase-free architecture, session migration, database restore and rollback |
 | [Oracle AI deployment](ORACLE_AI_PROXY_DEPLOYMENT.md) | Production discovery, deployment, verification and rollback runbook |
 | [Oracle rollout](../server/ai-proxy/ORACLE_ACCOUNTS_ROLLOUT.md) | Staging/production rollout checklist |
 | [Oracle topology](../server/ai-proxy/ORACLE_DEPLOYMENT.md) | Recorded production/staging topology and operational safety |

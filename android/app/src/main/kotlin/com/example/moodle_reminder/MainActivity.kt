@@ -1,9 +1,11 @@
 package com.example.moodle_reminder
 
+import android.content.Context
 import android.content.Intent
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.StandardMethodCodec
 
 class MainActivity : FlutterActivity() {
     private var pendingCourseLink: String? = null
@@ -49,6 +51,27 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 else -> result.notImplemented()
+            }
+        }
+        val messenger = flutterEngine.dartExecutor.binaryMessenger
+        MethodChannel(
+            messenger,
+            "moodle_reminder/oracle_session_storage",
+            StandardMethodCodec.INSTANCE,
+            messenger.makeBackgroundTaskQueue()
+        ).setMethodCallHandler { call, result ->
+            if (call.method != "flush") {
+                result.notImplemented()
+            } else {
+                // Secure Storage encrypts and writes the value with apply().
+                // Commit a marker to the same file so disk failure is observable.
+                val saved = applicationContext
+                    .getSharedPreferences("FlutterSecureStorage", Context.MODE_PRIVATE)
+                    .edit()
+                    .putString("masari_account_last_flush", System.nanoTime().toString())
+                    .commit()
+                if (saved) result.success(null)
+                else result.error("SESSION_STORAGE", "Could not persist account state", null)
             }
         }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "moodle_reminder/home_widget")

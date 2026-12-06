@@ -8,20 +8,34 @@ Firestore are not used by the current application.
 ## Authentication and storage
 
 The Accounts API verifies the Google token's signature, issuer, audience,
-expiry and subject. Oracle owns Masari account IDs and issues revocable,
-short-lived opaque sessions. PostgreSQL stores account mappings and session
-token hashes. The Android app stores the session securely.
+expiry and subject. Google authentication runs only from **Continue with
+Google** on the account screen. `currentSession()` reads secure storage
+locally. Home startup, app resume and background sync never launch Google.
 
-The AI proxy validates the same Oracle sessions against the shared Masari
-PostgreSQL database. AI request quotas are durable PostgreSQL records.
+| Credential or deadline | Policy |
+| --- | --- |
+| Access token | Opaque Oracle bearer, up to 15 minutes |
+| Refresh token | Rotated on first successful renewal, expires after 30 days of inactivity |
+| Absolute deadline | 90 days from device sign-in |
+| Legacy bearer | Original one-hour validity, followed by one explicit sign-in |
 
-Google authentication is explicit and user-initiated only. App startup and
-background synchronization read only an unexpired Oracle session from secure
-storage. They never initialize Google Sign-In, launch its native account
-sheet, or exchange a Google token. When the Oracle session expires, cloud
-features wait for the user to choose **Continue with Google** from the account
-screen; local tasks, plans, library content, cached calendars and reminders
-remain available without signing in or connecting to the network.
+Account, backup and assistant requests can obtain a fresh access token.
+Opt-in sync retries while the app is foregrounded and pins each sync to the
+configured Oracle account and bearer. PostgreSQL still checks the expected
+backup revision to prevent overwriting a newer device snapshot. During an
+outage, local tasks, plans, library content, calendars and reminders remain
+available.
+
+Android Secure Storage holds the session as one encrypted record. A lost
+response retries the same refresh operation. An unexpected reuse revokes the
+affected device family. Online logout revokes that family. Offline logout
+clears local authentication immediately and retries server revocation when
+the app is foregrounded with connectivity. Deleting an account invalidates
+every family belonging to it.
+
+The AI proxy validates the same opaque access tokens through PostgreSQL. AI
+request quotas remain durable PostgreSQL records. See
+[ADR 0003](adr/0003-rotating-oracle-refresh-sessions.md).
 
 ## User data boundaries
 

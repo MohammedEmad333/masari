@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { createGoogleOidcVerifier } from './google_oidc.mjs';
 import { createOracleSessions, SESSION_SCHEMA } from './oracle_sessions.mjs';
+import { createOracleDeviceSessions, DEVICE_SESSION_MIGRATION } from './oracle_device_sessions.mjs';
 import { PAIRING_SCHEMA } from './oracle_pairing.mjs';
 import { createGoogleOidcAccounts, GOOGLE_OIDC_ACCOUNT_SCHEMA } from './oracle_google_oidc_accounts.mjs';
 import { createPairingRateLimiter, PAIRING_RATE_SCHEMA } from './oracle_pairing_rate.mjs';
@@ -25,6 +26,7 @@ const audience = process.env.MASARI_GOOGLE_OAUTH_CLIENT_ID;
 const verifyGoogle = createGoogleOidcVerifier({ audience });
 try {
   await pool.query(SESSION_SCHEMA);
+  await pool.query(DEVICE_SESSION_MIGRATION);
   await pool.query(PAIRING_SCHEMA);
   await pool.query(GOOGLE_OIDC_ACCOUNT_SCHEMA);
   await pool.query(PAIRING_RATE_SCHEMA);
@@ -34,12 +36,14 @@ try {
   throw error;
 }
 const sessions = createOracleSessions({ pool });
+const deviceSessions = createOracleDeviceSessions({ pool });
 const exchangeGoogleOidc = createGoogleOidcAccounts({
   pool,
   issueSession: sessions.issueSession,
+  issueDeviceSession: deviceSessions.issueSession,
 });
-const exchangeGoogle = (sub, { allowEnrollment = false } = {}) =>
-  exchangeGoogleOidc(sub, { createIfMissing: allowEnrollment });
+const exchangeGoogle = (sub, { allowEnrollment = false, deviceKey } = {}) =>
+  exchangeGoogleOidc(sub, { createIfMissing: allowEnrollment, deviceKey });
 const reserveClient = createPairingRateLimiter({
   pool, maxAttempts: 30, windowSeconds: 60,
 });
@@ -48,7 +52,12 @@ const reserveIdentity = createPairingRateLimiter({
 });
 const handler = createOracleAccountHandler({
   authenticate: sessions.authenticate,
-  revokeSession: sessions.revoke,
+  revokeSession: async token => {
+    if (!await deviceSessions.revokeAccess(token)) await sessions.revoke(token);
+  },
+  refreshSession: deviceSessions.refresh,
+  revokeRefreshSession: deviceSessions.revokeRefresh,
+  reserveRefresh: peer => reserveClient('masari-accounts-refresh-ip:' + peer),
   verifyGoogle,
   exchangeGoogle,
   reserveClient: identity => reserveClient('masari-accounts-google-ip:' + identity),
@@ -56,6 +65,17 @@ const handler = createOracleAccountHandler({
   trustProxy: process.env.MASARI_TRUST_PROXY === 'true',
   store: createOracleAccountStore({ pool }),
 });
+const pruneSessions = async () => {
+  try {
+    await deviceSessions.prune();
+    await pool.query('DELETE FROM ai_pairing_rate_limits WHERE expires_at <= now()');
+  } catch {
+    process.stderr.write('Masari session cleanup failed\n');
+  }
+};
+void pruneSessions();
+setInterval(pruneSessions, 60 * 60 * 1000).unref();
+
 const host = process.env.HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 8098);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid PORT');

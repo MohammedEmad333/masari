@@ -35,8 +35,10 @@ class _OracleAccountScreenState extends State<OracleAccountScreen> {
 
   Future<void> _load() async {
     try {
-      final session = await _account.currentSession();
-      if (session != null) {
+      final connected = await _account.hasStoredSession();
+      if (!mounted) return;
+      setState(() => _signedIn = connected);
+      if (connected) {
         final profile = await _account.profile();
         if (!mounted) return;
         setState(() {
@@ -44,12 +46,14 @@ class _OracleAccountScreenState extends State<OracleAccountScreen> {
           _name = profile['displayName'] as String?;
         });
       }
+    } on OracleAccountSessionUnavailable {
+      if (mounted) setState(() => _signedIn = false);
     } catch (_) {
       if (mounted) {
         setState(
           () => _status = t(
-            'Account unavailable. You can sign in again.',
-            'الحساب غير متاح. يمكنك تسجيل الدخول مجددًا.',
+            'Account details are unavailable. Check your connection.',
+            'تفاصيل الحساب غير متاحة. تحقّق من الاتصال.',
           ),
         );
       }

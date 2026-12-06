@@ -61,9 +61,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      unawaited(_oracleAutoSync.sync());
-    }
+    _oracleAutoSync.setForeground(state == AppLifecycleState.resumed);
   }
 
   @override

@@ -2,6 +2,8 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 // Database driver is intentionally loaded only in the dedicated PG CI job.
 import { createOracleSessions, SESSION_SCHEMA } from '../oracle_sessions.mjs';
+import { createOracleDeviceSessions, DEVICE_SESSION_MIGRATION } from '../oracle_device_sessions.mjs';
+import { createPairingRateLimiter, PAIRING_RATE_SCHEMA } from '../oracle_pairing_rate.mjs';
 import { PAIRING_SCHEMA } from '../oracle_pairing.mjs';
 import { createGoogleOidcAccounts, GOOGLE_OIDC_ACCOUNT_SCHEMA } from '../oracle_google_oidc_accounts.mjs';
 import {
@@ -25,6 +27,8 @@ if (!databaseUrl) {
     await pool.query(PAIRING_SCHEMA);
     await pool.query(GOOGLE_OIDC_ACCOUNT_SCHEMA);
     await pool.query(ACCOUNT_DATA_SCHEMA);
+    await pool.query(DEVICE_SESSION_MIGRATION);
+    await pool.query(PAIRING_RATE_SCHEMA);
     sessions = createOracleSessions({ pool });
     store = createOracleAccountStore({ pool });
     alice = await sessions.createAccount();
@@ -105,5 +109,157 @@ if (!databaseUrl) {
     assert.deepEqual(await sessions.authenticate(session.token), { uid: bob });
     assert.equal(await sessions.revoke(session.token), true);
     assert.equal(await sessions.authenticate(session.token), null);
+  });
+
+  const day = 86_400_000;
+  const deviceKey = 'a'.repeat(64);
+  const otherDevice = 'b'.repeat(64);
+  const proof = (letter, device = deviceKey) => ({ deviceKey: device, retryKey: letter.repeat(64) });
+  async function deviceFixture() {
+    let instant = new Date('2026-12-06T12:00:00Z');
+    const now = () => instant;
+    const account = await sessions.createAccount();
+    const current = createOracleDeviceSessions({ pool, now });
+    const access = createOracleSessions({ pool, now });
+    const first = await current.issueSession(account, { deviceKey });
+    return { account, current, access, first, now, advance: ms => { instant = new Date(+instant + ms); } };
+  }
+
+  test('repeatable migration preserves legacy credentials and both backup types', async () => {
+    const legacy = await sessions.issueSession(bob);
+    const personal = { schema: 1, manualTasks: [], plans: [] };
+    await store.putDocument(bob, 'personal', personal);
+    const calendar = await store.getDocument(bob, 'calendar');
+    assert.ok(calendar);
+    await pool.query(DEVICE_SESSION_MIGRATION);
+    await pool.query(DEVICE_SESSION_MIGRATION);
+    assert.deepEqual(await sessions.authenticate(legacy.token), { uid: bob });
+    assert.deepEqual(await store.getDocument(bob, 'personal'), personal);
+    assert.deepEqual(await store.getDocument(bob, 'calendar'), calendar);
+  });
+
+  test('OIDC enrolls a device in the same account and PostgreSQL stores hashes only', async () => {
+    const deviceSessions = createOracleDeviceSessions({ pool });
+    const exchange = createGoogleOidcAccounts({
+      pool, issueSession: sessions.issueSession, issueDeviceSession: deviceSessions.issueSession,
+    });
+    const legacy = await exchange('98765432100999991');
+    const device = await exchange('98765432100999991', { deviceKey });
+    assert.equal(device.accountId, (await sessions.authenticate(legacy.token)).uid);
+    assert.deepEqual(await sessions.authenticate(device.token), { uid: device.accountId });
+    assert.match(device.refreshToken, /^msrr_[0-9a-f]{64}$/);
+    const result = await pool.query(`
+      SELECT r.token_hash, f.device_hash, s.token_hash AS access_hash
+      FROM masari_refresh_tokens r JOIN masari_session_families f USING (family_id)
+      JOIN ai_sessions s USING (family_id) WHERE f.account_id=$1
+    `, [device.accountId]);
+    for (const hash of Object.values(result.rows[0])) assert.match(hash, /^[0-9a-f]{64}$/);
+    assert.notEqual(result.rows[0].device_hash, deviceKey);
+  });
+
+  test('access lasts 15 minutes and refresh expires at 30 days without use', async () => {
+    const f = await deviceFixture();
+    assert.equal(Date.parse(f.first.expiresAt) - +f.now(), 900_000);
+    assert.equal(Date.parse(f.first.refreshExpiresAt) - +f.now(), 30 * day);
+    assert.equal(Date.parse(f.first.absoluteExpiresAt) - +f.now(), 90 * day);
+    assert.deepEqual(await f.access.authenticate(f.first.token), { uid: f.account });
+    f.advance(900_000);
+    assert.equal(await f.access.authenticate(f.first.token), null);
+    f.advance(30 * day - 900_000);
+    assert.equal(await f.current.refresh(f.first.refreshToken, proof('c')), null);
+  });
+
+  test('refresh extends inactivity and caps both tokens at absolute day 90', async () => {
+    const f = await deviceFixture();
+    let next = f.first;
+    for (const letter of ['c', 'd', 'e']) {
+      const burned = next.refreshToken;
+      f.advance(29 * day);
+      next = await f.current.refresh(burned, proof(letter));
+      assert.notEqual(next.refreshToken, burned);
+      assert.equal(next.absoluteExpiresAt, f.first.absoluteExpiresAt);
+      assert.equal(Date.parse(next.refreshExpiresAt), Math.min(+f.now() + 30 * day, Date.parse(next.absoluteExpiresAt)));
+    }
+    f.advance(3 * day - 1000);
+    next = await f.current.refresh(next.refreshToken, proof('f'));
+    assert.equal(next.expiresAt, next.absoluteExpiresAt);
+    f.advance(1000);
+    assert.equal(await f.current.refresh(next.refreshToken, proof('1')), null);
+    assert.equal(await f.access.authenticate(next.token), null);
+  });
+
+  test('concurrent identical refresh and lost-response retry recover the same successor', async () => {
+    const f = await deviceFixture();
+    const [left, right] = await Promise.all([
+      f.current.refresh(f.first.refreshToken, proof('c')),
+      f.current.refresh(f.first.refreshToken, proof('c')),
+    ]);
+    assert.notEqual(left.refreshToken, f.first.refreshToken);
+    assert.equal(left.refreshToken, right.refreshToken);
+    f.advance(day);
+    const recovered = await f.current.refresh(f.first.refreshToken, proof('c'));
+    assert.equal(recovered.refreshToken, left.refreshToken);
+    assert.equal(recovered.refreshExpiresAt, left.refreshExpiresAt);
+    assert.deepEqual(await f.access.authenticate(recovered.token), { uid: f.account });
+    const rotated = await f.current.refresh(recovered.refreshToken, proof('d'));
+    assert.equal(await f.current.refresh(f.first.refreshToken, proof('c')), null);
+    assert.deepEqual(await f.access.authenticate(rotated.token), { uid: f.account });
+  });
+
+  test('reuse revokes one family while another device and account remain authorized', async () => {
+    const f = await deviceFixture();
+    const second = await f.current.issueSession(f.account, { deviceKey: otherDevice });
+    const otherAccount = await f.current.issueSession(bob, { deviceKey });
+    assert.equal(await f.current.refresh(f.first.refreshToken, proof('c', otherDevice)), null);
+    const winning = await f.current.refresh(f.first.refreshToken, proof('c'));
+    assert.equal(await f.current.refresh(f.first.refreshToken, proof('d')), null);
+    assert.equal(await f.access.authenticate(winning.token), null);
+    assert.equal(await f.current.refresh(winning.refreshToken, proof('e')), null);
+    assert.deepEqual(await f.access.authenticate(second.token), { uid: f.account });
+    assert.deepEqual(await f.access.authenticate(otherAccount.token), { uid: bob });
+  });
+
+  test('logout accepts the spent proof after an uncertain refresh and prevents later refresh', async () => {
+    const f = await deviceFixture();
+    const rotated = await f.current.refresh(f.first.refreshToken, proof('c'));
+    await f.current.revokeRefresh(f.first.refreshToken, otherDevice);
+    assert.deepEqual(await f.access.authenticate(rotated.token), { uid: f.account });
+    await f.current.revokeRefresh(f.first.refreshToken, deviceKey);
+    assert.equal(await f.current.refresh(f.first.refreshToken, proof('c')), null);
+    assert.equal(await f.current.refresh(rotated.refreshToken, proof('d')), null);
+    assert.equal(await f.access.authenticate(rotated.token), null);
+  });
+
+  test('concurrent logout and refresh leave no live token in the family', async () => {
+    const f = await deviceFixture();
+    const [rotated] = await Promise.all([
+      f.current.refresh(f.first.refreshToken, proof('c')),
+      f.current.revokeRefresh(f.first.refreshToken, deviceKey),
+    ]);
+    if (rotated) assert.equal(await f.access.authenticate(rotated.token), null);
+    assert.equal(await f.access.authenticate(f.first.token), null);
+    assert.equal(await f.current.refresh(f.first.refreshToken, proof('c')), null);
+  });
+
+  test('sign-in on the same device replaces its family and deletion revokes all devices', async () => {
+    const f = await deviceFixture();
+    const replacement = await f.current.issueSession(f.account, { deviceKey });
+    const second = await f.current.issueSession(f.account, { deviceKey: otherDevice });
+    assert.equal(await f.access.authenticate(f.first.token), null);
+    assert.equal(await f.current.refresh(f.first.refreshToken, proof('c')), null);
+    await store.deleteAccount(f.account);
+    assert.equal(await f.access.authenticate(replacement.token), null);
+    assert.equal(await f.current.refresh(second.refreshToken, proof('c', otherDevice)), null);
+    assert.equal((await pool.query('SELECT 1 FROM masari_session_families WHERE account_id=$1', [f.account])).rowCount, 0);
+  });
+
+  test('PostgreSQL refresh limit is shared and isolated by client identity', async () => {
+    const available = createPairingRateLimiter({ pool, maxAttempts: 2 });
+    const anotherWorker = createPairingRateLimiter({ pool, maxAttempts: 2 });
+    const key = 'masari-accounts-refresh-ip:test-' + await sessions.createAccount();
+    await available(key);
+    await anotherWorker(key);
+    await assert.rejects(anotherWorker(key), { code: 'pairing_rate_exceeded' });
+    await available(key + '-other');
   });
 }

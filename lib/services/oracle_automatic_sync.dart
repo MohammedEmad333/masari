@@ -6,16 +6,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../app_controller.dart';
 import '../models/deadline.dart';
 import 'oracle_account_client.dart';
+import 'oracle_account_session_store.dart';
 import 'oracle_personal_backup_codec.dart';
 import 'task_plan_repository.dart';
 
 /// Opt-in Oracle sync of personal tasks and plans. Existing local items win
 /// conflicts. Deletions do not propagate automatically in this first version.
 class OracleAutomaticSync {
-  OracleAutomaticSync(this.controller);
+  OracleAutomaticSync(this.controller, {OracleAccountClient? account})
+    : _account = account ?? OracleAccountClient();
 
   final AppController controller;
-  final OracleAccountClient _account = OracleAccountClient();
+  final OracleAccountClient _account;
   final TaskPlanRepository _plans = const TaskPlanRepository();
 
   static const preferenceKey = 'oracle_auto_sync_enabled_v1';
@@ -25,11 +27,35 @@ class OracleAutomaticSync {
   bool _running = false;
   bool _queued = false;
   String? _lastLocalState;
+  Timer? _foregroundTimer;
+  bool _disposed = false;
 
   Future<void> initialize() async {
     final prefs = await SharedPreferences.getInstance();
     enabled = prefs.getBool(preferenceKey) ?? false;
-    if (enabled && controller.initialized) await sync();
+    if (!_disposed) setForeground(true);
+  }
+
+  /// Retry foreground cloud work once connectivity returns, even without a
+  /// new local edit. Nothing in the home screen waits for a tick to finish.
+  void setForeground(bool active) {
+    _foregroundTimer?.cancel();
+    _foregroundTimer = null;
+    if (!active || _disposed) return;
+    _foregroundTimer = Timer.periodic(
+      const Duration(minutes: 1),
+      (_) => unawaited(_foregroundTick()),
+    );
+    unawaited(_foregroundTick());
+  }
+
+  Future<void> _foregroundTick() async {
+    await sync();
+    try {
+      await _account.flushPendingLogouts();
+    } catch (_) {
+      // Keep durable revocations for a later tick if storage is unavailable.
+    }
   }
 
   Future<void> setEnabled(bool value) async {
@@ -39,8 +65,6 @@ class OracleAutomaticSync {
       await prefs.setBool(preferenceKey, false);
       return;
     }
-    final session = await _account.currentSession();
-    if (session == null) throw StateError('Oracle account required.');
     final profile = await _account.profile();
     final accountId = profile['accountId'];
     if (accountId is! String || accountId.isEmpty) {
@@ -64,15 +88,13 @@ class OracleAutomaticSync {
   }
 
   Future<void> sync() async {
-    if (!enabled || !controller.initialized) return;
+    if (_disposed || !enabled || !controller.initialized) return;
     if (_running) {
       _queued = true;
       return;
     }
     _running = true;
     try {
-      final session = await _account.currentSession();
-      if (session == null) return;
       final prefs = await SharedPreferences.getInstance();
       final storedAccountId = prefs.getString(accountKey);
       if (storedAccountId == null) {
@@ -81,14 +103,23 @@ class OracleAutomaticSync {
         await prefs.setBool(preferenceKey, false);
         return;
       }
-      final profile = await _account.profile();
-      if (profile['accountId'] != storedAccountId) return;
+      final session = await _account.ensureValidSession();
+      if (session == null || _disposed || !enabled) return;
+      final accountId =
+          session.accountId ??
+          (await _account.profile(boundSession: session))['accountId'];
+      if (accountId != storedAccountId) return;
 
       // Re-read and merge after any concurrent device update (HTTP 409).
       // Never overwrite another device's newer snapshot from a stale GET.
       var saved = false;
       for (var attempt = 0; attempt < 3; attempt++) {
-        final snapshot = await _account.downloadSnapshot('personal');
+        if (!await _isBound(prefs, storedAccountId, session)) return;
+        final snapshot = await _account.downloadSnapshot(
+          'personal',
+          boundSession: session,
+        );
+        if (!await _isBound(prefs, storedAccountId, session)) return;
         final remote = OraclePersonalBackupCodec.decode(snapshot.data);
         final localPlans = await _plans.loadAll();
         final localTasks = controller.manualDeadlines;
@@ -108,11 +139,9 @@ class OracleAutomaticSync {
             await _plans.save(entry.value);
           }
         }
-        // Re-check account binding immediately before the remote write.
-        final currentAccount = await _account.profile();
-        if (currentAccount['accountId'] != storedAccountId || !enabled) {
-          return;
-        }
+        // A refresh or account change invalidates this operation's pinned
+        // bearer. The next sync starts over with a fresh snapshot.
+        if (!await _isBound(prefs, storedAccountId, session)) return;
         saved = await _account.uploadIfCurrent(
           'personal',
           OraclePersonalBackupCodec.prepare(
@@ -120,6 +149,7 @@ class OracleAutomaticSync {
             plans: combinedPlans,
           ),
           revision: snapshot.revision,
+          boundSession: session,
         );
         if (saved) {
           _lastLocalState = jsonEncode({
@@ -146,5 +176,19 @@ class OracleAutomaticSync {
     }
   }
 
-  void dispose() => _account.dispose();
+  Future<bool> _isBound(
+    SharedPreferences prefs,
+    String accountId,
+    OracleAccountSession session,
+  ) async =>
+      !_disposed &&
+      enabled &&
+      prefs.getString(accountKey) == accountId &&
+      await _account.isCurrent(session);
+
+  void dispose() {
+    _disposed = true;
+    _foregroundTimer?.cancel();
+    _account.dispose();
+  }
 }

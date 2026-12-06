@@ -3,20 +3,25 @@ import 'dart:convert';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 
-import 'oracle_ai_session_store.dart' show OracleAiSession;
 import 'oracle_account_session_store.dart';
 
-/// Oracle is the account authority. Google only supplies a verified OIDC
-/// identity at sign-in; Firebase Auth and Firestore are never consulted.
+class OracleAccountSessionUnavailable extends StateError {
+  OracleAccountSessionUnavailable() : super('Sign in to Oracle first.');
+}
+
+/// Oracle is the account authority. Google supplies verified identity only
+/// during an explicit sign-in.
 class OracleAccountClient {
   OracleAccountClient({
     http.Client? client,
     OracleAccountSessionStore? sessions,
     Uri? endpoint,
+    Future<String?> Function()? googleIdentityToken,
   }) : _client = client ?? http.Client(),
        _ownsClient = client == null,
-       _sessions = sessions ?? OracleAccountSessionStore(),
-       _endpoint = endpoint ?? Uri.tryParse(configuredUrl);
+       _sessions = sessions ?? OracleAccountSessionStore.shared,
+       _endpoint = endpoint ?? Uri.tryParse(configuredUrl),
+       _googleIdentityToken = googleIdentityToken;
 
   static const configuredUrl = String.fromEnvironment(
     'MASARI_ACCOUNTS_API_URL',
@@ -39,6 +44,7 @@ class OracleAccountClient {
   final bool _ownsClient;
   final OracleAccountSessionStore _sessions;
   final Uri? _endpoint;
+  final Future<String?> Function()? _googleIdentityToken;
 
   bool _initialized = false;
 
@@ -62,55 +68,183 @@ class OracleAccountClient {
     return uri.replace(path: path);
   }
 
-  /// Returns only a locally cached, unexpired Oracle session.
-  ///
-  /// Safe during app startup and background synchronization: this never
-  /// initializes Google Sign-In, opens native authentication UI, or performs
-  /// network requests. Users re-authenticate only after explicitly choosing
-  /// Continue with Google from the account screen.
-  Future<OracleAiSession?> currentSession() => _sessions.read();
-
-  Future<void> signIn() async {
-    await _initializeGoogle();
-    final account = await GoogleSignIn.instance.authenticate();
-    await _exchangeGoogle(account);
+  /// Pure secure-storage lookup for startup, resume and screen status.
+  Future<OracleAccountSession?> currentSession() async {
+    try {
+      final session = (await _sessions.read()).session;
+      return session?.isValid == true ? session : null;
+    } catch (_) {
+      return null;
+    }
   }
 
-  Future<void> _exchangeGoogle(GoogleSignInAccount account) async {
-    final idToken = account.authentication.idToken;
+  /// Local state for controls that must work when the access token expires
+  /// offline. Showing a connected account does not initiate a refresh.
+  Future<bool> hasStoredSession() async {
+    try {
+      final session = (await _sessions.read()).session;
+      return session != null && (session.isValid || session.canRefresh);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> isCurrent(OracleAccountSession session) async =>
+      (await _sessions.read()).session?.token == session.token;
+
+  Future<String?> _authenticateGoogle() async {
+    await _initializeGoogle();
+    final account = await GoogleSignIn.instance.authenticate();
+    return account.authentication.idToken;
+  }
+
+  Future<void> signIn() async {
+    final idToken = await (_googleIdentityToken ?? _authenticateGoogle)();
     if (idToken == null || idToken.isEmpty) {
       throw StateError('Google identity token unavailable.');
     }
-    final exchangeRequest = http.Request('POST', _url('/v1/auth/google-oidc'));
-    exchangeRequest.followRedirects = false;
-    exchangeRequest.headers.addAll({
-      'Authorization': 'Bearer $idToken',
-      'Content-Type': 'application/json',
+    final deviceKey = await _sessions.update(() async {
+      final state = await _sessions.read();
+      if (state.deviceKey != null) return state.deviceKey!;
+      final key = OracleAccountSessionStore.randomKey();
+      await _sessions.write(
+        OracleAccountState(
+          deviceKey: key,
+          session: state.session,
+          logouts: state.logouts,
+        ),
+      );
+      return key;
     });
-    // This exchange is reached only from explicit, interactive sign-in.
-    exchangeRequest.body = '{"enroll":true}';
-    final exchangeStream = await _client
-        .send(exchangeRequest)
-        .timeout(const Duration(seconds: 20));
-    final response = await http.Response.fromStream(exchangeStream);
+    const path = '/v1/auth/google-oidc';
+    var response = await _send(
+      'POST',
+      path,
+      idToken,
+      data: {'enroll': true, 'deviceKey': deviceKey},
+    );
+    // A rollback to the previous Accounts API rejects the larger body before
+    // verifying it. Legacy sign-in remains explicitly user initiated.
+    final legacy =
+        response.statusCode == 413 &&
+        _errorCode(response) == 'request_too_large';
+    if (legacy) {
+      response = await _send('POST', path, idToken, data: {'enroll': true});
+    }
     if (response.statusCode != 200) {
       throw StateError('Oracle account sign-in failed.');
     }
-    final json = jsonDecode(response.body);
-    if (json is! Map<String, dynamic> ||
-        json['token'] is! String ||
-        json['expiresAt'] is! String) {
-      throw const FormatException('Invalid account session response.');
+    final session = _decodeSession(response, requireRefresh: !legacy);
+    if (!session.isValid) {
+      throw const FormatException('Expired sign-in result.');
     }
-    final expiresAt = DateTime.tryParse(json['expiresAt'] as String);
-    if (expiresAt == null) {
-      throw const FormatException('Invalid session expiry.');
+    await _sessions.update(() async {
+      final state = await _sessions.read();
+      await _sessions.write(state.withSession(session));
+      await _sessions.removeLegacy();
+    });
+  }
+
+  /// Acquire a session only for cloud work. The retry proof is committed
+  /// before sending so network errors, app restarts, and failed writes reuse it.
+  Future<OracleAccountSession?> ensureValidSession({
+    String? rejectedAccessToken,
+  }) => _sessions.singleRefresh(() async {
+    final previous = await _sessions.update(() async {
+      final state = await _sessions.read();
+      final session = state.session;
+      if (session == null) return state;
+      if (session.isValid &&
+          session.token != rejectedAccessToken &&
+          state.retryKey == null) {
+        return state;
+      }
+      if (!session.canRefresh || state.deviceKey == null) return state;
+      final prepared = state.withSession(
+        session,
+        retryKey: state.retryKey ?? OracleAccountSessionStore.randomKey(),
+      );
+      await _sessions.write(prepared);
+      return prepared;
+    });
+    final session = previous.session;
+    if (session == null) return null;
+    if (previous.retryKey == null) {
+      return session.isValid && session.token != rejectedAccessToken
+          ? session
+          : null;
     }
-    await _sessions.save(
-      token: json['token'] as String,
-      expiresAt: expiresAt,
-      googleUid: account.id,
+    if (!session.canRefresh) return null;
+
+    final response = await _send(
+      'POST',
+      '/v1/auth/refresh',
+      session.refreshToken!,
+      data: {'deviceKey': previous.deviceKey, 'retryKey': previous.retryKey},
     );
+    final rejected =
+        response.statusCode == 401 &&
+        _errorCode(response) == 'invalid_authentication';
+    if (response.statusCode != 200 && !rejected) {
+      throw StateError('Oracle session temporarily unavailable.');
+    }
+    final next = response.statusCode == 200
+        ? _decodeSession(response, requireRefresh: true)
+        : null;
+    if (next != null &&
+        (next.accountId != session.accountId ||
+            next.refreshToken == session.refreshToken ||
+            next.absoluteExpiresAt != session.absoluteExpiresAt)) {
+      throw const FormatException('Inconsistent Oracle session response.');
+    }
+    return _sessions.update(() async {
+      final current = await _sessions.read();
+      if (current.session?.refreshToken != session.refreshToken ||
+          current.retryKey != previous.retryKey) {
+        // A sign-out or an explicit sign-in superseded this response.
+        return null;
+      }
+      await _sessions.write(current.withSession(next));
+      return next?.isValid == true ? next : null;
+    });
+  });
+
+  Object? _errorCode(http.Response response) {
+    try {
+      final body = jsonDecode(response.body);
+      return body is Map ? body['error'] : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  OracleAccountSession _decodeSession(
+    http.Response response, {
+    required bool requireRefresh,
+  }) => OracleAccountSession.fromJson(
+    jsonDecode(response.body) as Map<String, dynamic>,
+    requireRefresh: requireRefresh,
+  );
+
+  Future<http.Response> _send(
+    String method,
+    String path,
+    String token, {
+    Map<String, dynamic>? data,
+    Map<String, String> headers = const {},
+  }) async {
+    final request = http.Request(method, _url(path));
+    request.followRedirects = false;
+    request.headers.addAll({
+      ...headers,
+      'Authorization': 'Bearer $token',
+      'Content-Type': 'application/json',
+    });
+    if (data != null) request.body = jsonEncode(data);
+    return _client
+        .send(request)
+        .then(http.Response.fromStream)
+        .timeout(const Duration(seconds: 20));
   }
 
   Future<http.Response> request(
@@ -118,35 +252,53 @@ class OracleAccountClient {
     String path, {
     Map<String, dynamic>? data,
     Map<String, String> headers = const {},
+    OracleAccountSession? boundSession,
   }) async {
-    final session = await currentSession();
-    if (session == null || !session.isValid) {
-      throw StateError('Sign in to Oracle first.');
+    final session = boundSession ?? await ensureValidSession();
+    if (session == null || !session.isValid || !await isCurrent(session)) {
+      throw OracleAccountSessionUnavailable();
     }
-    final request = http.Request(method, _url(path));
-    request.followRedirects = false;
-    request.headers.addAll({
-      'Authorization': 'Bearer ${session.token}',
-      'Content-Type': 'application/json',
-      ...headers,
-    });
-    if (data != null) request.body = jsonEncode(data);
-    final streamed = await _client
-        .send(request)
-        .timeout(const Duration(seconds: 20));
-    final response = await http.Response.fromStream(streamed);
-    if (response.statusCode == 401) {
-      await _sessions.clear();
-      throw StateError('Oracle session expired. Sign in again.');
+    var response = await _send(
+      method,
+      path,
+      session.token,
+      data: data,
+      headers: headers,
+    );
+    if (response.statusCode == 401 &&
+        boundSession == null &&
+        session.accountId != null) {
+      final renewed = await ensureValidSession(
+        rejectedAccessToken: session.token,
+      );
+      if (renewed == null ||
+          renewed.accountId != session.accountId ||
+          !await isCurrent(renewed)) {
+        throw OracleAccountSessionUnavailable();
+      }
+      response = await _send(
+        method,
+        path,
+        renewed.token,
+        data: data,
+        headers: headers,
+      );
     }
+    if (response.statusCode == 401) throw OracleAccountSessionUnavailable();
     if (response.statusCode >= 500) {
       throw StateError('Oracle account server unavailable.');
     }
     return response;
   }
 
-  Future<Map<String, dynamic>> profile() async {
-    final response = await request('GET', '/v1/account/me');
+  Future<Map<String, dynamic>> profile({
+    OracleAccountSession? boundSession,
+  }) async {
+    final response = await request(
+      'GET',
+      '/v1/account/me',
+      boundSession: boundSession,
+    );
     if (response.statusCode != 200) throw StateError('Account unavailable.');
     return Map<String, dynamic>.from(jsonDecode(response.body) as Map);
   }
@@ -175,9 +327,14 @@ class OracleAccountClient {
   /// The snapshot revision is checked atomically by PostgreSQL on upload.
   /// A missing document has revision zero.
   Future<({Map<String, dynamic>? data, int revision})> downloadSnapshot(
-    String kind,
-  ) async {
-    final response = await request('GET', _backupPath(kind));
+    String kind, {
+    OracleAccountSession? boundSession,
+  }) async {
+    final response = await request(
+      'GET',
+      _backupPath(kind),
+      boundSession: boundSession,
+    );
     if (response.statusCode == 404) return (data: null, revision: 0);
     if (response.statusCode != 200) throw StateError('Restore failed.');
     final body = Map<String, dynamic>.from(jsonDecode(response.body) as Map);
@@ -201,6 +358,7 @@ class OracleAccountClient {
     String kind,
     Map<String, dynamic> payload, {
     required int revision,
+    OracleAccountSession? boundSession,
   }) async {
     if (revision < 0) throw ArgumentError.value(revision, 'revision');
     final response = await request(
@@ -208,6 +366,7 @@ class OracleAccountClient {
       _backupPath(kind),
       data: {'data': payload},
       headers: {'X-Backup-Revision': '$revision'},
+      boundSession: boundSession,
     );
     if (response.statusCode == 409) return false;
     if (response.statusCode != 200) throw StateError('Backup failed.');
@@ -235,24 +394,79 @@ class OracleAccountClient {
     if (response.statusCode != 200) {
       throw StateError('Could not delete Oracle account.');
     }
-    await _sessions.clear();
+    await _sessions.update(() async {
+      final state = await _sessions.read();
+      await _sessions.write(state.withSession(null));
+      await _sessions.removeLegacy();
+    });
     if (_initialized) await GoogleSignIn.instance.signOut();
   }
 
   Future<void> signOut() async {
+    await _sessions.update(() async {
+      final state = await _sessions.read();
+      final session = state.session;
+      final logout = session == null
+          ? null
+          : (
+              token: session.refreshToken ?? session.token,
+              expiresAt: session.absoluteExpiresAt ?? session.expiresAt,
+            );
+      await _sessions.write(
+        OracleAccountState(
+          deviceKey: state.deviceKey,
+          logouts: [...state.logouts, ?logout],
+        ),
+      );
+      await _sessions.removeLegacy();
+    });
     try {
-      final session = await currentSession();
-      if (session != null) {
-        await request('POST', '/v1/auth/logout');
-      }
-    } catch (_) {
-      // Local sign-out must still work offline. A remote session may remain
-      // valid until its one-hour expiry; report that via privacy documentation.
-    } finally {
-      await _sessions.clear();
       if (_initialized) await GoogleSignIn.instance.signOut();
+    } finally {
+      await flushPendingLogouts();
     }
   }
+
+  Future<void> flushPendingLogouts() => _sessions.singleRevocation(() async {
+    final state = await _sessions.read();
+    final completed = <String>{};
+    for (final logout in state.logouts) {
+      if (!logout.expiresAt.isAfter(DateTime.now().toUtc())) {
+        completed.add(logout.token);
+        continue;
+      }
+      final isRefresh = logout.token.startsWith('msrr_');
+      try {
+        final response = await _send(
+          'POST',
+          '/v1/auth/logout',
+          logout.token,
+          data: isRefresh ? {'deviceKey': state.deviceKey} : null,
+        );
+        if (response.statusCode == 200 ||
+            (!isRefresh && response.statusCode == 401)) {
+          completed.add(logout.token);
+        }
+      } catch (_) {
+        // Local sign-out is already committed. Retry on a later foreground tick.
+        break;
+      }
+    }
+    if (completed.isEmpty) return;
+    await _sessions.update(() async {
+      final current = await _sessions.read();
+      await _sessions.write(
+        OracleAccountState(
+          deviceKey: current.deviceKey,
+          session: current.session,
+          retryKey: current.retryKey,
+          logouts: current.logouts
+              .where((item) => !completed.contains(item.token))
+              .toList(),
+        ),
+      );
+    });
+  });
 
   void dispose() {
     if (_ownsClient) _client.close();

@@ -40,6 +40,28 @@ valid address observed by Caddy. Never expose the Node ports directly or set
 without passing through that proxy. When proxy trust is disabled, the service
 uses the TCP peer address and ignores forwarded headers.
 
+## Device session API
+
+`POST /v1/auth/google-oidc` accepts explicit enrollment with a random device
+key to issue an access/refresh pair. Clients that omit the device key retain
+the legacy one-hour response.
+
+`POST /v1/auth/refresh` accepts the refresh token as a bearer and a JSON body
+with `deviceKey` and `retryKey`, each 64 lowercase hex characters with 256 bits
+of entropy. An exact retry obtains the same current successor and does not
+extend inactivity. The response returns `token`, `expiresAt`, `refreshToken`,
+`refreshExpiresAt`, `absoluteExpiresAt` and `accountId`. A rejected, revoked
+or expired session returns the same HTTP 401 error. The endpoint shares a
+30-attempt per 60-second PostgreSQL window per trusted client address with
+refresh-token logout. A denial results in HTTP 429. Temporary failures use
+HTTP 503 and leave the client retryable.
+
+`POST /v1/auth/logout` accepts the legacy access bearer, or the device refresh
+bearer with a `deviceKey` body. A known revoked or unknown well-formed
+refresh bearer receives the same logout response. Credential values and
+request bodies must be excluded from reverse-proxy and service logs.
+See [ADR 0003](../../docs/adr/0003-rotating-oracle-refresh-sessions.md).
+
 ## Quotas and privacy
 
 The PostgreSQL quota engine atomically enforces per-minute, per-day and global

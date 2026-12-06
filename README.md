@@ -40,9 +40,9 @@
 
 ## Account and cloud architecture
 
-Firebase Core, Firebase Authentication, Firebase App Check and Cloud Firestore are not runtime dependencies of the current application. Optional account features use Google OpenID Connect through the Masari Oracle Accounts API. Oracle issues short-lived sessions; account profiles, session hashes, personal backups, encrypted calendar backups and AI quotas use the Masari PostgreSQL database.
+Firebase Core, Firebase Authentication, Firebase App Check and Cloud Firestore are not runtime dependencies of the current application. Optional account features use Google OpenID Connect through the Masari Oracle Accounts API. Oracle issues device sessions. Account profiles, credential hashes, personal backups, encrypted calendar backups and AI quotas use the Masari PostgreSQL database.
 
-Google sign-in is explicit and optional: opening Masari and background synchronization never launch Google authentication. If an Oracle session expires, local app features remain usable until the user chooses to sign in again. The AI proxy accepts Oracle-issued bearer sessions and reserves durable quotas in PostgreSQL before calling the configured external model provider. The assistant receives only the question and language explicitly submitted by the student. It does not read Moodle calendars, local tasks, notes, tokens or backup contents, and it cannot edit Masari data.
+Google sign-in is explicit and optional: opening Masari and background synchronization never launch Google authentication. Cloud requests can renew the 15-minute access token without opening Google. The session can last up to 30 days without renewal and up to 90 days in total. Local features remain usable offline and after session expiry. The AI proxy accepts Oracle-issued bearer sessions and reserves durable quotas in PostgreSQL before calling the configured external model provider. The assistant receives only the question and language explicitly submitted by the student. It does not read Moodle calendars, local tasks, notes, tokens or backup contents, and it cannot edit Masari data.
 
 **Legacy backup note:** existing Firestore records are not deleted or automatically migrated. The Firebase-free app cannot read them. If a legacy Firestore backup is still needed, export or restore it with a compatible legacy build before moving to the current app.
 
@@ -51,7 +51,7 @@ Google sign-in is explicit and optional: opening Masari and background synchroni
 - The private Moodle iCalendar URL is a secret and is stored with Android secure storage.
 - Masari does not ask for a Moodle password.
 - Calendar links are encrypted on-device before optional Oracle backup.
-- Account sessions are short-lived and stored securely; the server stores session-token hashes.
+- Android Secure Storage holds the session credentials. PostgreSQL stores token hashes and the expiry and revocation state for each device.
 - AI requests require an Oracle session. The proxy does not log prompts, bearer tokens or provider response bodies.
 - The app screens obvious links and credential-like strings from AI prompts, but users should still avoid submitting personal or confidential information.
 - Android backup rules exclude device-bound secure-storage preferences. Users must reconnect private Moodle links and re-enter optional API credentials after moving to a new device.

@@ -3,7 +3,7 @@
 ## Current application architecture
 
 Google OpenID Connect is used only to establish identity. The Oracle Accounts
-API verifies the Google token and issues an opaque, short-lived session.
+API verifies the Google token and can issue a device-bound access and refresh session.
 Account profiles, session hashes, personal task/plan backups, encrypted
 calendar backups and AI quota counters are stored in the Masari-owned
 PostgreSQL database.
@@ -24,6 +24,23 @@ current application cannot access legacy Firestore backups. Users who need
 them should export/restore with a compatible legacy build before moving to
 the Firebase-free release, then verify the corresponding Oracle backup. No
 cloud records are deleted by this source migration.
+
+## Refresh session migration
+
+Accounts startup runs `DEVICE_SESSION_MIGRATION` after the legacy session
+schema. It adds `masari_session_families`, `masari_refresh_tokens`, and a nullable
+`ai_sessions.family_id` with indexes and foreign keys. The PostgreSQL advisory
+lock serializes application of the additive migration across Accounts starts.
+Existing account, backup and legacy bearer rows are preserved.
+Older apps continue exchanging OIDC for a one-hour bearer. Previously cached
+legacy sessions continue to work for their original lifetime.
+
+Roll back the Accounts API and AI proxy images while keeping these schema
+additions in place. A previously issued access token remains usable until
+its expiry. Refresh resumes after the compatible Accounts API returns.
+Avoid dropping the schema or restoring a dump over production as part of an
+application rollback. Follow the [Oracle deployment runbook](../server/ai-proxy/ORACLE_DEPLOYMENT.md)
+for encrypted backup and isolated restore before production rollout.
 
 ## Production status and evidence
 

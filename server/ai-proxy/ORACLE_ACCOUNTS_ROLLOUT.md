@@ -73,3 +73,6 @@ services pass health, authentication, backup, and AI checks. Rollback should
 replace only the application container. Never delete or recreate the
 PostgreSQL volume. Never run `docker compose down -v`, `docker volume rm`,
 or `docker system prune` during deployment.
+
+For refresh-token rollout, follow the encrypted backup, isolated restore and
+compatibility checks in the [Oracle deployment runbook](ORACLE_DEPLOYMENT.md#session-rollout-and-backup-verification).

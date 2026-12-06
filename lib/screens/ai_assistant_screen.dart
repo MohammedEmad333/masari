@@ -33,18 +33,18 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
 
   Future<void> _refreshConnection() async {
     try {
-      final OracleAiSession? session;
+      final bool connected;
       if (OracleAccountClient.enabled) {
         final account = OracleAccountClient();
         try {
-          session = await account.currentSession();
+          connected = await account.hasStoredSession();
         } finally {
           account.dispose();
         }
       } else {
-        session = await OracleAiSessionStore().read();
+        connected = (await OracleAiSessionStore().read())?.isValid ?? false;
       }
-      if (mounted) setState(() => _oracleConnected = session?.isValid ?? false);
+      if (mounted) setState(() => _oracleConnected = connected);
     } catch (_) {
       if (mounted) setState(() => _oracleConnected = false);
     }

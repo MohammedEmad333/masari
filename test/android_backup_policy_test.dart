@@ -9,6 +9,7 @@ void main() {
     ).readAsStringSync();
     expect(policy, contains('domain="sharedpref"'));
     expect(policy, contains('path="FlutterSecureStorage"'));
+    expect(policy, contains('path="FlutterSecureStorage.xml"'));
   });
 
   test('secure token backups are excluded on Android 12 and newer', () {
@@ -18,6 +19,7 @@ void main() {
     expect(policy, contains('<cloud-backup>'));
     expect(policy, contains('<device-transfer>'));
     expect('path="FlutterSecureStorage"'.allMatches(policy).length, 2);
+    expect('path="FlutterSecureStorage.xml"'.allMatches(policy).length, 2);
   });
 
   test('Android manifest references both backup exclusion policies', () {

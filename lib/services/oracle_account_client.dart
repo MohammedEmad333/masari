@@ -42,7 +42,7 @@ class OracleAccountClient {
 
   bool _initialized = false;
 
-  Future<void> initialize() async {
+  Future<void> _initializeGoogle() async {
     if (_initialized) return;
     await GoogleSignIn.instance.initialize(serverClientId: _googleWebClientId);
     _initialized = true;
@@ -71,9 +71,8 @@ class OracleAccountClient {
   Future<OracleAiSession?> currentSession() => _sessions.read();
 
   Future<void> signIn() async {
-    await initialize();
+    await _initializeGoogle();
     final account = await GoogleSignIn.instance.authenticate();
-    await _sessions.clear();
     await _exchangeGoogle(account);
   }
 
@@ -237,7 +236,6 @@ class OracleAccountClient {
       throw StateError('Could not delete Oracle account.');
     }
     await _sessions.clear();
-    await _sessions.forgetEnrollment();
     if (_initialized) await GoogleSignIn.instance.signOut();
   }
 
@@ -252,7 +250,6 @@ class OracleAccountClient {
       // valid until its one-hour expiry; report that via privacy documentation.
     } finally {
       await _sessions.clear();
-      await _sessions.forgetEnrollment();
       if (_initialized) await GoogleSignIn.instance.signOut();
     }
   }

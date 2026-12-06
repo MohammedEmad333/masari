@@ -31,4 +31,4 @@ Make `currentSession()` a local secure-storage lookup only. It returns an unexpi
 - `lib/services/oracle_account_client.dart`
 - `lib/services/oracle_automatic_sync.dart`
 - `lib/screens/oracle_account_screen.dart`
-- `test/release_signing_config_test.dart`
+- `test/oracle_account_startup_test.dart`

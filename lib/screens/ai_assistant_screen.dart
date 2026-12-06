@@ -7,9 +7,10 @@ import 'oracle_ai_pairing_screen.dart';
 
 /// Text-only AI chat. Sending happens only when the user taps Ask AI.
 class AiAssistantScreen extends StatefulWidget {
-  const AiAssistantScreen({super.key, required this.arabic});
+  const AiAssistantScreen({super.key, required this.arabic, this.openAccount});
 
   final bool arabic;
+  final Future<void> Function()? openAccount;
 
   @override
   State<AiAssistantScreen> createState() => _AiAssistantScreenState();
@@ -23,7 +24,6 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
   final List<({String question, String answer})> _history = [];
   String? _error;
   bool _oracleConnected = false;
-  bool _connectingAccount = false;
 
   @override
   void initState() {
@@ -50,29 +50,11 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
     }
   }
 
-  Future<void> _signInToOracleAccount() async {
-    if (_connectingAccount || _loading) return;
-    setState(() {
-      _connectingAccount = true;
-      _error = null;
-    });
-    final account = OracleAccountClient();
-    try {
-      await account.signIn();
-      await _refreshConnection();
-    } catch (_) {
-      if (mounted) {
-        setState(
-          () => _error = t(
-            'Could not sign in to Masari. Try again from your account.',
-            'تعذّر تسجيل الدخول إلى مساري. حاول مجددًا من حسابك.',
-          ),
-        );
-      }
-    } finally {
-      account.dispose();
-      if (mounted) setState(() => _connectingAccount = false);
-    }
+  Future<void> _openMasariAccount() async {
+    final openAccount = widget.openAccount;
+    if (openAccount == null || _loading) return;
+    await openAccount();
+    await _refreshConnection();
   }
 
   String t(String en, String ar) => widget.arabic ? ar : en;
@@ -300,12 +282,12 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
                   alignment: AlignmentDirectional.centerStart,
                   child: OracleAccountClient.enabled
                       ? OutlinedButton.icon(
-                          onPressed: _loading || _connectingAccount
+                          onPressed: _loading || widget.openAccount == null
                               ? null
-                              : _signInToOracleAccount,
+                              : _openMasariAccount,
                           icon: const Icon(Icons.account_circle_outlined),
                           label: Text(
-                            t('Sign in to Masari', 'تسجيل الدخول إلى مساري'),
+                            t('Open Masari account', 'فتح حساب مساري'),
                           ),
                         )
                       : OutlinedButton.icon(

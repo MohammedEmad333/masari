@@ -1,11 +1,10 @@
 # Changelog
 
-## 2.4.4
+## Unreleased
 
 - Stop automatic Google Sign-In renewal during app startup and background synchronization; expired Oracle sessions no longer open a blocking Google authentication sheet.
 - Keep Google authentication explicit from the Masari account screen; local tasks, study plans, course library, cached calendars and reminders remain independent of account sign-in and network availability.
 - Add a regression test to ensure the cached-session lookup never invokes Google Sign-In or network authentication.
-
 
 ## 2.4.3
 

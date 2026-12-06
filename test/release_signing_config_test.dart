@@ -54,7 +54,7 @@ void main() {
   test('Masari 2.4 release advances the Android version code', () {
     final yaml = File('pubspec.yaml').readAsStringSync();
     final match = RegExp(
-      r'^version: (\d+\.\d+\.\d+)\+(\d+)
+      r'^version: (\\d+\\.\\d+\\.\\d+)\\+(\\d+)$',
       multiLine: true,
     ).firstMatch(yaml);
 

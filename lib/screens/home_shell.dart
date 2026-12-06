@@ -167,7 +167,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   Future<void> _openAiAssistant() async {
     await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(builder: (_) => AiAssistantScreen(arabic: _ar)),
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            AiAssistantScreen(arabic: _ar, openAccount: _openAccount),
+      ),
     );
   }
 

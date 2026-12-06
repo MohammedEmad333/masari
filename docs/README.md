@@ -19,6 +19,8 @@ document before using it to make a release or production decision.
 | --- | --- |
 | [AI assistant](AI_ASSISTANT_PILOT.md) | Current send flow, data boundaries, authentication and limits |
 | [Google OIDC and Oracle accounts](GOOGLE_ACCOUNT_INTEGRATION.md) | Identity, sessions, account data and local-first boundaries |
+| [Glossary](GLOSSARY.md) | Shared Masari domain and architecture terminology |
+| [Architecture decisions](adr/README.md) | Accepted architectural decisions and rationale |
 | [University SSO compatibility](university-sso-compatibility.md) | What the browser sign-in helper does and what a real SSO integration requires |
 | [Task plans](TASK_PLANS_IMPLEMENTATION.md) | Original task-plan implementation scope and verification notes |
 | [Localization QA](LOCALIZATION_QA.md) | Manual Arabic/English and Android notification QA |

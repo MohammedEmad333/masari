@@ -20,7 +20,7 @@
 
 ## Project status
 
-- Current repository version: **2.4.2+27** (tag: `v2.4.2`).
+- Current repository version: **2.4.3+28**. Changes under Unreleased are pending approval.
 - Official Android application ID: `com.mohammedemad333.masari`.
 - The latest official APK is published through GitHub Releases. CI smoke artifacts are not distribution builds.
 - The app is local-first. Moodle calendar data, manual tasks, study plans, course materials and reminders remain useful without an account or network connection, subject to the data already cached on the device.
@@ -42,7 +42,7 @@
 
 Firebase Core, Firebase Authentication, Firebase App Check and Cloud Firestore are not runtime dependencies of the current application. Optional account features use Google OpenID Connect through the Masari Oracle Accounts API. Oracle issues short-lived sessions; account profiles, session hashes, personal backups, encrypted calendar backups and AI quotas use the Masari PostgreSQL database.
 
-The AI proxy accepts Oracle-issued bearer sessions and reserves durable quotas in PostgreSQL before calling the configured external model provider. The assistant receives only the question and language explicitly submitted by the student. It does not read Moodle calendars, local tasks, notes, tokens or backup contents, and it cannot edit Masari data.
+Google sign-in is explicit and optional: opening Masari and background synchronization never launch Google authentication. If an Oracle session expires, local app features remain usable until the user chooses to sign in again. The AI proxy accepts Oracle-issued bearer sessions and reserves durable quotas in PostgreSQL before calling the configured external model provider. The assistant receives only the question and language explicitly submitted by the student. It does not read Moodle calendars, local tasks, notes, tokens or backup contents, and it cannot edit Masari data.
 
 **Legacy backup note:** existing Firestore records are not deleted or automatically migrated. The Firebase-free app cannot read them. If a legacy Firestore backup is still needed, export or restore it with a compatible legacy build before moving to the current app.
 

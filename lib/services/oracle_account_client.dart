@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 
 import 'package:google_sign_in/google_sign_in.dart';
@@ -42,9 +41,8 @@ class OracleAccountClient {
   final Uri? _endpoint;
 
   bool _initialized = false;
-  GoogleSignInAccount? _googleAccount;
 
-  Future<void> initialize() async {
+  Future<void> _initializeGoogle() async {
     if (_initialized) return;
     await GoogleSignIn.instance.initialize(serverClientId: _googleWebClientId);
     _initialized = true;
@@ -64,44 +62,21 @@ class OracleAccountClient {
     return uri.replace(path: path);
   }
 
-  Future<OracleAiSession?> currentSession() async {
-    // A live Oracle bearer is already an authenticated session. Checking it
-    // locally first avoids invoking Android Google sign-in whenever a screen
-    // is opened, or whenever a profile/AI request is made.
-    final cached = await _sessions.read();
-    if (cached != null) return cached;
-
-    // Do not start Google authentication for guests. Silent renewal is only
-    // available after an explicit account enrollment on this device.
-    final enrolledUid = await _sessions.enrolledGoogleUid();
-    if (enrolledUid == null || enrolledUid.isEmpty) return null;
-
-    await initialize();
-    _googleAccount ??= await GoogleSignIn.instance
-        .attemptLightweightAuthentication();
-    final account = _googleAccount;
-    if (account == null || account.id != enrolledUid) return null;
-
-    try {
-      await _exchangeGoogle(account);
-      return await _sessions.readForGoogle(account.id);
-    } catch (_) {
-      // Network outages do not prevent offline tasks and calendars.
-      return null;
-    }
-  }
+  /// Returns only a locally cached, unexpired Oracle session.
+  ///
+  /// Safe during app startup and background synchronization: this never
+  /// initializes Google Sign-In, opens native authentication UI, or performs
+  /// network requests. Users re-authenticate only after explicitly choosing
+  /// Continue with Google from the account screen.
+  Future<OracleAiSession?> currentSession() => _sessions.read();
 
   Future<void> signIn() async {
-    await initialize();
+    await _initializeGoogle();
     final account = await GoogleSignIn.instance.authenticate();
-    await _sessions.clear();
-    await _exchangeGoogle(account, enroll: true);
+    await _exchangeGoogle(account);
   }
 
-  Future<void> _exchangeGoogle(
-    GoogleSignInAccount account, {
-    bool enroll = false,
-  }) async {
+  Future<void> _exchangeGoogle(GoogleSignInAccount account) async {
     final idToken = account.authentication.idToken;
     if (idToken == null || idToken.isEmpty) {
       throw StateError('Google identity token unavailable.');
@@ -112,8 +87,8 @@ class OracleAccountClient {
       'Authorization': 'Bearer $idToken',
       'Content-Type': 'application/json',
     });
-    // Only explicit, interactive sign-in may create a new Oracle account.
-    exchangeRequest.body = enroll ? '{"enroll":true}' : '{}';
+    // This exchange is reached only from explicit, interactive sign-in.
+    exchangeRequest.body = '{"enroll":true}';
     final exchangeStream = await _client
         .send(exchangeRequest)
         .timeout(const Duration(seconds: 20));
@@ -136,8 +111,6 @@ class OracleAccountClient {
       expiresAt: expiresAt,
       googleUid: account.id,
     );
-    await _sessions.rememberEnrollment(account.id);
-    _googleAccount = account;
   }
 
   Future<http.Response> request(
@@ -263,9 +236,7 @@ class OracleAccountClient {
       throw StateError('Could not delete Oracle account.');
     }
     await _sessions.clear();
-    await _sessions.forgetEnrollment();
-    await GoogleSignIn.instance.signOut();
-    _googleAccount = null;
+    if (_initialized) await GoogleSignIn.instance.signOut();
   }
 
   Future<void> signOut() async {
@@ -279,9 +250,7 @@ class OracleAccountClient {
       // valid until its one-hour expiry; report that via privacy documentation.
     } finally {
       await _sessions.clear();
-      await _sessions.forgetEnrollment();
       if (_initialized) await GoogleSignIn.instance.signOut();
-      _googleAccount = null;
     }
   }
 

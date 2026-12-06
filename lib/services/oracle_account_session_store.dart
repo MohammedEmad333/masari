@@ -17,16 +17,6 @@ class OracleAccountSessionStore {
 
   final FlutterSecureStorage _storage;
 
-  Future<OracleAiSession?> readForGoogle(String? uid) async {
-    if (uid == null || uid.isEmpty) return null;
-    try {
-      if (await _storage.read(key: _googleUidKey) != uid) return null;
-      return await read();
-    } catch (_) {
-      return null;
-    }
-  }
-
   Future<OracleAiSession?> read() async {
     try {
       final token = await _storage.read(key: _tokenKey);
@@ -35,11 +25,7 @@ class OracleAccountSessionStore {
       final parsed = DateTime.tryParse(expiry)?.toUtc();
       if (parsed == null) return null;
       final session = OracleAiSession(token, parsed);
-      if (!session.isValid) {
-        await clear();
-        return null;
-      }
-      return session;
+      return session.isValid ? session : null;
     } catch (_) {
       return null;
     }
@@ -69,26 +55,11 @@ class OracleAccountSessionStore {
     }
   }
 
-  Future<String?> enrolledGoogleUid() async {
-    try {
-      return await _storage.read(key: _enrolledGoogleUidKey);
-    } catch (_) {
-      return null;
-    }
-  }
-
-  Future<void> rememberEnrollment(String googleUid) async {
-    if (googleUid.isEmpty) throw ArgumentError('Missing Google account');
-    await _storage.write(key: _enrolledGoogleUidKey, value: googleUid);
-  }
-
-  Future<void> forgetEnrollment() async {
-    await _storage.delete(key: _enrolledGoogleUidKey);
-  }
-
   Future<void> clear() async {
     await _storage.delete(key: _tokenKey);
     await _storage.delete(key: _expiryKey);
     await _storage.delete(key: _googleUidKey);
+    // Remove the legacy silent-renewal marker left by older app versions.
+    await _storage.delete(key: _enrolledGoogleUidKey);
   }
 }

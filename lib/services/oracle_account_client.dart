@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 
 import 'package:google_sign_in/google_sign_in.dart';
@@ -239,7 +238,7 @@ class OracleAccountClient {
     }
     await _sessions.clear();
     await _sessions.forgetEnrollment();
-    await GoogleSignIn.instance.signOut();
+    if (_initialized) await GoogleSignIn.instance.signOut();
   }
 
   Future<void> signOut() async {

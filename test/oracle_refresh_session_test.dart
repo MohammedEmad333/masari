@@ -44,6 +44,16 @@ class FailingStore extends OracleAccountSessionStore {
   }
 }
 
+class FailingLogoutCleanupStore extends OracleAccountSessionStore {
+  @override
+  Future<void> write(OracleAccountState value) {
+    if (value.session == null && value.logouts.isEmpty) {
+      throw StateError('could not remove completed revocation');
+    }
+    return super.write(value);
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
@@ -289,4 +299,21 @@ void main() {
       expect(await reconnected.currentSession(), isNull);
     },
   );
+
+  test('remote logout cleanup failure cannot undo local sign-out', () async {
+    final store = FailingLogoutCleanupStore();
+    await store.write(
+      OracleAccountState(
+        deviceKey: deviceKey,
+        session: session(expired: false),
+      ),
+    );
+    final client = createClient(store, (request) async {
+      expect(request.url.path, '/v1/auth/logout');
+      return http.Response('{"status":"signed_out"}', 200);
+    });
+    await client.signOut();
+    expect(await client.currentSession(), isNull);
+    expect((await store.read()).logouts.single.token, oldRefresh);
+  });
 }

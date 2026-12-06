@@ -284,7 +284,19 @@ class OracleAccountClient {
         headers: headers,
       );
     }
-    if (response.statusCode == 401) throw OracleAccountSessionUnavailable();
+    if (response.statusCode == 401) {
+      if (boundSession == null && session.accountId == null) {
+        // Legacy bearers cannot be renewed. Clear only the bearer rejected
+        // by this request, since an explicit sign-in may have replaced it.
+        await _sessions.update(() async {
+          final current = await _sessions.read();
+          if (current.session?.token == session.token) {
+            await _sessions.write(current.withSession(null));
+          }
+        });
+      }
+      throw OracleAccountSessionUnavailable();
+    }
     if (response.statusCode >= 500) {
       throw StateError('Oracle account server unavailable.');
     }
@@ -399,7 +411,7 @@ class OracleAccountClient {
       await _sessions.write(state.withSession(null));
       await _sessions.removeLegacy();
     });
-    if (_initialized) await GoogleSignIn.instance.signOut();
+    await _endGoogleSession();
   }
 
   Future<void> signOut() async {
@@ -420,10 +432,21 @@ class OracleAccountClient {
       );
       await _sessions.removeLegacy();
     });
+    await _endGoogleSession();
     try {
-      if (_initialized) await GoogleSignIn.instance.signOut();
-    } finally {
       await flushPendingLogouts();
+    } catch (_) {
+      // Local sign-out was saved. The durable logout queue can retry without
+      // restoring the credentials to the active session.
+    }
+  }
+
+  Future<void> _endGoogleSession() async {
+    if (!_initialized) return;
+    try {
+      await GoogleSignIn.instance.signOut();
+    } catch (_) {
+      // Ending Google's local provider state is separate from Oracle logout.
     }
   }
 

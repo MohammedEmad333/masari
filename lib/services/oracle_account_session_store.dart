@@ -69,19 +69,6 @@ class OracleAccountSessionStore {
     }
   }
 
-  Future<String?> enrolledGoogleUid() async {
-    try {
-      return await _storage.read(key: _enrolledGoogleUidKey);
-    } catch (_) {
-      return null;
-    }
-  }
-
-  Future<void> rememberEnrollment(String googleUid) async {
-    if (googleUid.isEmpty) throw ArgumentError('Missing Google account');
-    await _storage.write(key: _enrolledGoogleUidKey, value: googleUid);
-  }
-
   Future<void> forgetEnrollment() async {
     await _storage.delete(key: _enrolledGoogleUidKey);
   }
@@ -90,5 +77,7 @@ class OracleAccountSessionStore {
     await _storage.delete(key: _tokenKey);
     await _storage.delete(key: _expiryKey);
     await _storage.delete(key: _googleUidKey);
+    // Remove the legacy silent-renewal marker left by older app versions.
+    await _storage.delete(key: _enrolledGoogleUidKey);
   }
 }

@@ -15,6 +15,14 @@ token hashes. The Android app stores the session securely.
 The AI proxy validates the same Oracle sessions against the shared Masari
 PostgreSQL database. AI request quotas are durable PostgreSQL records.
 
+Google authentication is explicit and user-initiated only. App startup and
+background synchronization read only an unexpired Oracle session from secure
+storage. They never initialize Google Sign-In, launch its native account
+sheet, or exchange a Google token. When the Oracle session expires, cloud
+features wait for the user to choose **Continue with Google** from the account
+screen; local tasks, plans, library content, cached calendars and reminders
+remain available without signing in or connecting to the network.
+
 ## User data boundaries
 
 - Moodle passwords, browser sessions and private ICS URLs remain on-device.

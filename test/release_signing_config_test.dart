@@ -54,7 +54,7 @@ void main() {
   test('Masari 2.4 release advances the Android version code', () {
     final yaml = File('pubspec.yaml').readAsStringSync();
     final match = RegExp(
-      r'^version: (\d+\.\d+\.\d+)\+(\d+)$',
+      r'^version: (\\d+\\.\\d+\\.\\d+)\\+(\\d+)$',
       multiLine: true,
     ).firstMatch(yaml);
 
@@ -85,5 +85,26 @@ void main() {
         reason: '$path must enable the same AI proxy as the QA build',
       );
     }
+  });
+
+  test('Google authentication cannot run from startup or background sync', () {
+    final client = File(
+      'lib/services/oracle_account_client.dart',
+    ).readAsStringSync();
+    final automaticSync = File(
+      'lib/services/oracle_automatic_sync.dart',
+    ).readAsStringSync();
+    final startup = client.substring(
+      client.indexOf('Future<OracleAiSession?> currentSession()'),
+      client.indexOf('Future<void> signIn()'),
+    );
+
+    expect(startup, contains('Future<OracleAiSession?> currentSession() => _sessions.read();'));
+    expect(startup, isNot(contains('GoogleSignIn')));
+    expect(startup, isNot(contains('initialize()')));
+    expect(startup, isNot(contains('_client')));
+    expect(client, isNot(contains('attemptLightweightAuthentication')));
+    expect(automaticSync, contains('final session = await _account.currentSession();'));
+    expect(automaticSync, isNot(contains('GoogleSignIn')));
   });
 }

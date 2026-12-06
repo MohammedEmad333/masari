@@ -9,11 +9,11 @@ CREATE TABLE IF NOT EXISTS ai_google_oidc_accounts (
 );
 `;
 
-export function createGoogleOidcAccounts({ pool, issueSession } = {}) {
+export function createGoogleOidcAccounts({ pool, issueSession, issueDeviceSession } = {}) {
   if (!pool || typeof pool.connect !== 'function' || typeof issueSession !== 'function') {
     throw new TypeError('OIDC account dependencies required');
   }
-  return async function exchangeGoogleSubject(sub, { createIfMissing = true } = {}) {
+  return async function exchangeGoogleSubject(sub, { createIfMissing = true, deviceKey } = {}) {
     if (typeof sub !== 'string' || !/^[0-9]{1,128}$/.test(sub)) throw new Error('invalid_google_subject');
     const client = await pool.connect();
     let accountId;
@@ -33,6 +33,8 @@ export function createGoogleOidcAccounts({ pool, issueSession } = {}) {
       try { await client.query('ROLLBACK'); } catch {}
       throw error;
     } finally { client.release(); }
-    return issueSession(accountId, { ttlSeconds: 3600 });
+    return deviceKey === undefined
+      ? issueSession(accountId, { ttlSeconds: 3600 })
+      : issueDeviceSession(accountId, { deviceKey });
   };
 }

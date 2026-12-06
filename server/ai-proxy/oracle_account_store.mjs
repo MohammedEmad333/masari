@@ -147,6 +147,7 @@ export function createOracleAccountStore({ pool } = {}) {
       await client.query('DELETE FROM masari_account_documents WHERE account_id=$1', [accountId]);
       await client.query('DELETE FROM masari_account_profiles WHERE account_id=$1', [accountId]);
       await client.query('DELETE FROM ai_sessions WHERE account_id=$1', [accountId]);
+      await client.query('DELETE FROM masari_session_families WHERE account_id=$1', [accountId]);
       await client.query('DELETE FROM ai_pairing_codes WHERE account_id=$1', [accountId]);
       await client.query('DELETE FROM ai_google_oidc_accounts WHERE account_id=$1', [accountId]);
       await client.query('COMMIT');

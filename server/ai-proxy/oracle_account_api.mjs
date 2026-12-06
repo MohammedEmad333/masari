@@ -1,4 +1,5 @@
 import { clientIdentity } from './client_identity.mjs';
+import { validDeviceKey, validRefreshToken, validRetryKey } from './oracle_device_sessions.mjs';
 
 // Firebase-free HTTP account boundary. Authentication comes from Google OIDC
 // at sign-in, then short-lived, SHA-256-hashed Oracle session tokens.
@@ -84,9 +85,10 @@ async function readJson(req, limit) {
 export function createOracleAccountHandler({
   authenticate, verifyGoogle, exchangeGoogle,
   reserveClient, reserveIdentity, trustProxy = false, store, revokeSession,
+  refreshSession, revokeRefreshSession, reserveRefresh,
 } = {}) {
   if ([authenticate, verifyGoogle, exchangeGoogle, reserveClient, reserveIdentity,
-    revokeSession].some(f => typeof f !== 'function') ||
+    revokeSession, refreshSession, revokeRefreshSession, reserveRefresh].some(f => typeof f !== 'function') ||
     !store || typeof store.getDocument !== 'function') {
     throw new TypeError('Oracle account handler dependencies required');
   }
@@ -100,12 +102,19 @@ export function createOracleAccountHandler({
       '/v1/backups/personal', '/v1/backups/calendar',
     ]);
     const exchange = path === '/v1/auth/google-oidc';
-    if (!exchange && !authorized.has(path)) return reply(res, 404, { error: 'not_found' });
-    if (exchange && req.method === 'POST') {
+    const refresh = path === '/v1/auth/refresh';
+    const refreshLogout = path === '/v1/auth/logout' &&
+      req.headers.authorization?.startsWith('Bearer msrr_');
+    if (!exchange && !refresh && !authorized.has(path)) return reply(res, 404, { error: 'not_found' });
+    if ((refresh || refreshLogout) && req.method !== 'POST') {
+      return reply(res, 405, { error: 'method_not_allowed' });
+    }
+    if ((refresh || refreshLogout || exchange) && req.method === 'POST') {
       // Rate-limit even malformed/anonymous requests, scoped to the trusted
       // client identity rather than one global bucket shared by all users.
       try {
-        await reserveClient(clientIdentity(req, { trustProxy }));
+        const reserve = refresh || refreshLogout ? reserveRefresh : reserveClient;
+        await reserve(clientIdentity(req, { trustProxy }));
       } catch (e) {
         return reply(res, e?.code === 'pairing_rate_exceeded' ? 429 : 503,
           { error: e?.code === 'pairing_rate_exceeded' ? 'rate_limited' : 'service_unavailable' });
@@ -117,16 +126,40 @@ export function createOracleAccountHandler({
         header.length > 8200) return reply(res, 401, { error: 'sign_in_required' });
     const bearer = header.slice(7);
 
-    if (exchange) {
-      if (req.method !== 'POST') return reply(res, 405, { error: 'method_not_allowed' });
-      const body = await readJson(req, 32);
+    if (refresh || refreshLogout) {
+      if (!validRefreshToken(bearer)) return reply(res, 401, { error: 'invalid_authentication' });
+      const body = await readJson(req, 256);
       if (body.error) return reply(res, body.status, { error: body.error });
-      const keys = Object.keys(body.value);
-      if (keys.length > 1 || (keys.length === 1 &&
-          (keys[0] !== 'enroll' || body.value.enroll !== true))) {
+      const { deviceKey, retryKey } = body.value;
+      const keys = refresh ? ['deviceKey', 'retryKey'] : ['deviceKey'];
+      if (!allowed(body.value, keys) || !validDeviceKey(deviceKey) ||
+          (refresh && !validRetryKey(retryKey))) {
         return reply(res, 400, { error: 'invalid_body' });
       }
-      const allowEnrollment = body.value.enroll === true;
+      try {
+        if (refreshLogout) {
+          await revokeRefreshSession(bearer, deviceKey);
+          return reply(res, 200, { status: 'signed_out' });
+        }
+        const session = await refreshSession(bearer, { deviceKey, retryKey });
+        return session ? reply(res, 200, session) :
+          reply(res, 401, { error: 'invalid_authentication' });
+      } catch {
+        return reply(res, 503, { error: 'service_unavailable' });
+      }
+    }
+
+    if (exchange) {
+      if (req.method !== 'POST') return reply(res, 405, { error: 'method_not_allowed' });
+      const body = await readJson(req, 160);
+      if (body.error) return reply(res, body.status, { error: body.error });
+      const { enroll, deviceKey } = body.value;
+      if (!allowed(body.value, ['enroll', 'deviceKey']) ||
+          (enroll !== undefined && enroll !== true) ||
+          (deviceKey !== undefined && (enroll !== true || !validDeviceKey(deviceKey)))) {
+        return reply(res, 400, { error: 'invalid_body' });
+      }
+      const allowEnrollment = enroll === true;
       let identity;
       try { identity = await verifyGoogle(bearer); } catch {
         return reply(res, 401, { error: 'invalid_authentication' });
@@ -135,7 +168,7 @@ export function createOracleAccountHandler({
         // Rate-limit by the verified Google subject. Invalid bearer strings
         // cannot consume a shared global bucket and lock out every user.
         await reserveIdentity(identity.sub);
-        const session = await exchangeGoogle(identity.sub, { allowEnrollment });
+        const session = await exchangeGoogle(identity.sub, { allowEnrollment, deviceKey });
         return reply(res, 200, session);
       } catch (e) {
         if (e?.message === 'account_not_enrolled') {
@@ -151,7 +184,7 @@ export function createOracleAccountHandler({
     }
     let account;
     try { account = await authenticate(bearer); } catch {
-      return reply(res, 401, { error: 'invalid_authentication' });
+      return reply(res, 503, { error: 'service_unavailable' });
     }
     if (!account || typeof account.uid !== 'string') {
       return reply(res, 401, { error: 'invalid_authentication' });

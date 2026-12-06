@@ -20,7 +20,7 @@
 
 ## Project status
 
-- Current repository version: **2.4.4+29** (prepared for release).
+- Current repository version: **2.4.4+29** (pending verified CI and official release).
 - Official Android application ID: `com.mohammedemad333.masari`.
 - The latest official APK is published through GitHub Releases. CI smoke artifacts are not distribution builds.
 - The app is local-first. Moodle calendar data, manual tasks, study plans, course materials and reminders remain useful without an account or network connection, subject to the data already cached on the device.

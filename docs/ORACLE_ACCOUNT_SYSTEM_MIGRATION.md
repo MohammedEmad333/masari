@@ -52,6 +52,22 @@ restore checks. Treat those as recorded deployment evidence, not a live
 health check performed by reading this source file. Re-verify the actual host,
 running image revisions, database volume and endpoints before any new rollout.
 
+## Refresh-session rollout evidence (2026-12-07 UTC)
+
+The operator reported that production Accounts API
+`masari-accounts:refresh-cd3abe7238f9` started successfully and applied the
+additive session migration. Account and backup row counts matched the
+pre-deployment baseline. PostgreSQL and AI proxy containers were not
+recreated. The encrypted backup and its independent copy were checked,
+and the earlier pre-rollout archive was restored and migrated twice in
+isolation. See the Oracle deployment runbook for rollback precautions.
+
+The published Android build was still 2.4.3+28 at the time of deployment.
+Older clients continue using the legacy one-hour bearer flow. The release
+candidate introduces device refresh sessions; real-device validation is
+still required before official publication. This record does not establish
+that the new client has completed end-to-end production tests.
+
 ## Required rollout and regression checks
 
 1. Confirm the Accounts API and AI proxy use the same Masari PostgreSQL

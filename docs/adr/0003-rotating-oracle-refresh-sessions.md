@@ -2,7 +2,7 @@
 
 - Date 2026-12-06
 - Status Accepted
-- Accepted: 2026-12-07 (production Accounts API rollout approved and completed; Android release validation remains pending).
+- Accepted: 2026-12-07 (production Accounts API rollout approved and completed; Android release validation was pending at acceptance).
 
 ## Context
 

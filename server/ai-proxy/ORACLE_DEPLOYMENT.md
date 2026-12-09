@@ -50,15 +50,20 @@ The operator reported successful deployment of Accounts API image
 - The rollback image `masari-accounts:rollback-oracle-e5e57de` and the
   original Compose definition were retained.
 
-Before future Compose operations, verify that the operational canonical
-`compose.yaml` has been synchronized with the deployed candidate; otherwise
-an ordinary Compose invocation could restore the old image. Retain the
-original definition separately for rollback. Keep the additive database schema.
+On 2026-12-09 UTC, the operator reported successful synchronization of
+the canonical `compose.yaml` with the running Accounts candidate. The
+original Compose definition was retained separately. No containers were
+recreated, and all three services were reported healthy. Before future
+Compose operations, re-verify the canonical configuration, running image
+and rollback artifacts. Keep the additive database schema.
 
-These results are operator-reported host evidence, not a live inspection
-from this repository. Real-device Google sign-in, automatic refresh, offline
-recovery, AI access and logout with the new Android build remain release
-validation requirements.
+The operator subsequently reported successful real-device Google sign-in,
+offline use, AI access and logout on the signed 2.4.4+29 candidate.
+Read-only PostgreSQL output corroborated session issuance, expiry,
+refresh-token rotation and revocation safety. See the
+[2.4.4 QA record](../../docs/release-qa-v2.4.4.md) for the evidence,
+limitations and release scope. These are operator-reported host and device
+results, not a live inspection performed by reading this repository.
 
 ## Staging topology
 

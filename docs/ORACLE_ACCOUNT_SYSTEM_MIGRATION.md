@@ -63,10 +63,14 @@ and the earlier pre-rollout archive was restored and migrated twice in
 isolation. See the Oracle deployment runbook for rollback precautions.
 
 The published Android build was still 2.4.3+28 at the time of deployment.
-Older clients continue using the legacy one-hour bearer flow. The release
-candidate introduces device refresh sessions; real-device validation is
-still required before official publication. This record does not establish
-that the new client has completed end-to-end production tests.
+Older clients continue using the legacy one-hour bearer flow. The signed
+2.4.4+29 candidate was subsequently tested on Android. On 2026-12-09 UTC,
+operator-provided PostgreSQL output confirmed one refresh-token rotation
+in an existing session family after its access token expired. A new valid
+access token was issued and the owner reported that the AI request
+succeeded. Revocation safety was also checked. See the
+[2.4.4 QA record](release-qa-v2.4.4.md) for evidence and remaining limits.
+Official publication requires separate approval.
 
 ## Required rollout and regression checks
 

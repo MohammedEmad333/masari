@@ -62,6 +62,16 @@ refresh bearer receives the same logout response. Credential values and
 request bodies must be excluded from reverse-proxy and service logs.
 See [ADR 0003](../../docs/adr/0003-rotating-oracle-refresh-sessions.md).
 
+## Conversation storage
+
+The Accounts API stores per-account conversation metadata and AES-256-GCM
+ciphertext in PostgreSQL. A protected 32-byte key is mounted read-only from
+the host; the server decrypts messages only when returning authorized history
+or assembling model context. IDs and timestamps remain visible to the server.
+This is encryption at rest, not end-to-end encryption. Explicit deletion uses
+a tombstone so stale offline clients cannot resurrect the conversation.
+There is no automatic conversation expiry.
+
 ## Quotas and privacy
 
 The PostgreSQL quota engine atomically enforces per-minute, per-day and global

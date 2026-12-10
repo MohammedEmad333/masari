@@ -17,6 +17,21 @@ study plans, notes, private links, tokens or backup contents.
 - The chat history shown in the screen is held in the current screen state;
   it is not read from Masari task or calendar storage.
 
+## Conversation history (planned)
+
+The planned conversation service stores account-scoped titles and message bodies
+as AES-256-GCM ciphertext in PostgreSQL. The encryption key is a 32-byte
+server secret outside the database. Metadata such as account/conversation IDs,
+message IDs and timestamps remains visible to the server. This is encryption
+at rest, not end-to-end encryption: the server can decrypt content to build
+model context. The Flutter client is planned to keep an encrypted local cache,
+queue offline changes and synchronize after account sign-in. Explicit deletes
+use durable tombstones; conversations have no automatic retention expiry.
+
+The feature is not released until local persistence, multi-device restore,
+offline reconciliation, rename/delete propagation and model-context limits
+have been implemented and tested on real devices.
+
 ## Server behavior
 
 The AI proxy authenticates Oracle sessions against PostgreSQL, reserves

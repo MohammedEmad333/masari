@@ -65,6 +65,20 @@ refresh-token rotation and revocation safety. See the
 limitations and release scope. These are operator-reported host and device
 results, not a live inspection performed by reading this repository.
 
+## Conversation encryption key
+
+The Accounts API requires a 32-byte random key at
+`/run/secrets/conversation_encryption_key`, sourced from the host-only file
+`private/conversation_encryption_key`. Provision it once with
+`umask 077; openssl rand -out private/conversation_encryption_key 32; chmod 600 private/conversation_encryption_key`.
+
+Back up this key separately in the protected secrets-recovery process. Losing
+it makes encrypted conversation titles and messages permanently unreadable;
+rotating it requires an explicit re-encryption migration. Never store the key
+in PostgreSQL, Git, logs, chat or the database backup. Do not recreate the key
+when replacing the Accounts container. The migration creates the conversation
+tables additively and does not modify existing account or backup rows.
+
 ## Staging topology
 
 Staging is isolated from production:

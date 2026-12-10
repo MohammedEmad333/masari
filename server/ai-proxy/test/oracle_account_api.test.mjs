@@ -21,6 +21,7 @@ function fixture({ reserveRefresh, refreshSession, revokeRefreshSession } = {}) 
   let accountDeleted = false;
   const clientIdentities = [];
   const verifiedIdentities = [];
+  const conversations = new Map();
   let enrolled = false;
   const handler = createOracleAccountHandler({
     authenticate: async token => revoked.has(token) ? null :
@@ -41,6 +42,14 @@ function fixture({ reserveRefresh, refreshSession, revokeRefreshSession } = {}) 
     reserveRefresh: reserveRefresh ?? (async () => {}),
     refreshSession: refreshSession ?? (async () => null),
     revokeRefreshSession: revokeRefreshSession ?? (async () => {}),
+    conversations: {
+      listConversations: async id => ({items:[...conversations.values()].filter(x=>x.accountId===id).map(({accountId,...x})=>x),nextCursor:null}),
+      createConversation: async (id,value) => {const key=id+':'+value.id;if(conversations.has(key))throw Object.assign(new Error('conflict'),{code:'conversation_conflict'});const item={...value,accountId:id,revision:1,deletedAt:null,messages:[]};conversations.set(key,item);return item;},
+      getConversation: async (id,cid) => {const item=conversations.get(id+':'+cid);if(!item)return null;const {accountId,...value}=item;return value;},
+      appendMessages: async (id,cid,messages) => {const item=conversations.get(id+':'+cid);if(!item)throw Object.assign(new Error('missing'),{code:'conversation_not_found'});if(item.deletedAt)throw Object.assign(new Error('deleted'),{code:'conversation_deleted'});const known=new Set(item.messages.map(x=>x.id));let inserted=0;for(const m of messages)if(!known.has(m.id)){item.messages.push(m);known.add(m.id);inserted++;}item.revision++;return {inserted,revision:item.revision};},
+      renameConversation: async (id,cid,value) => {const item=conversations.get(id+':'+cid);if(!item)throw Object.assign(new Error('missing'),{code:'conversation_not_found'});if(item.deletedAt)throw Object.assign(new Error('deleted'),{code:'conversation_deleted'});Object.assign(item,value);item.revision++;const {accountId,...out}=item;return out;},
+      deleteConversation: async (id,cid) => {const item=conversations.get(id+':'+cid);if(!item||item.deletedAt)return false;item.deletedAt='2026-12-10T00:00:00.000Z';item.messages=[];item.revision++;return true;},
+    },
     store: {
       getProfile: async id => ({ accountId: id, displayName: profiles.get(id) ?? null }),
       updateProfile: async (id, name) => {
@@ -96,7 +105,7 @@ function fixture({ reserveRefresh, refreshSession, revokeRefreshSession } = {}) 
     await handler(input, output);
     return { status: output.statusCode, body: output.data };
   }
-  return { request, revoked, documents, profiles, clientIdentities, verifiedIdentities, get deleted() { return accountDeleted; } };
+  return { request, revoked, documents, profiles, conversations, clientIdentities, verifiedIdentities, get deleted() { return accountDeleted; } };
 }
 
 test('Google OIDC requires explicit enrollment before silent renewal', async () => {
@@ -288,4 +297,26 @@ test('refresh and device logout rate-limit malformed requests and hide failure d
     status: 429, body: { error: 'rate_limited' },
   });
   assert.ok(peers.every(peer => peer === peers[0]));
+});
+
+test('conversation API is account-scoped and supports create, append, rename and tombstone deletion', async () => {
+ const f=fixture(), id='c5f37a91-42b1-4ed5-8b50-123456789abc';
+ const createdAt='2026-12-10T10:00:00.000Z';
+ assert.equal((await f.request('GET','/v1/assistant/conversations',null)).status,401);
+ assert.equal((await f.request('POST','/v1/assistant/conversations',tokenA,{id,title:'Study notes',createdAt})).status,201);
+ assert.equal((await f.request('POST','/v1/assistant/conversations',tokenA,{id,title:'Duplicate',createdAt})).status,409);
+ assert.equal((await f.request('GET','/v1/assistant/conversations',tokenB)).body.items.length,0);
+ const message={id:'a5f37a91-42b1-4ed5-8b50-123456789abc',role:'user',content:'Explain recursion',createdAt:'2026-12-10T10:01:00.000Z'};
+ assert.equal((await f.request('POST','/v1/assistant/conversations/'+id+'/messages',tokenA,{messages:[message]})).status,200);
+ assert.equal((await f.request('GET','/v1/assistant/conversations/'+id,tokenA)).body.messages.length,1);
+ assert.equal((await f.request('PATCH','/v1/assistant/conversations/'+id,tokenA,{title:'Recursion',titleUpdatedAt:'2026-12-10T10:02:00.000Z'})).body.title,'Recursion');
+ assert.equal((await f.request('DELETE','/v1/assistant/conversations/'+id,tokenA)).status,200);
+ assert.ok((await f.request('GET','/v1/assistant/conversations',tokenA)).body.items[0].deletedAt);
+ assert.equal((await f.request('POST','/v1/assistant/conversations/'+id+'/messages',tokenA,{messages:[message]})).status,410);
+});
+test('conversation API rejects invalid IDs, unsafe titles and invalid message roles', async () => {
+ const f=fixture(),id='c5f37a91-42b1-4ed5-8b50-123456789abc';
+ assert.equal((await f.request('POST','/v1/assistant/conversations',tokenA,{id:'bad',title:'x',createdAt:'2026-12-10T10:00:00Z'})).status,400);
+ assert.equal((await f.request('POST','/v1/assistant/conversations',tokenA,{id,title:'https://secret.example',createdAt:'2026-12-10T10:00:00Z'})).status,400);
+ assert.equal((await f.request('POST','/v1/assistant/conversations/'+id+'/messages',tokenA,{messages:[{id:'bad',role:'system',content:'unsafe',createdAt:'bad'}]})).status,400);
 });

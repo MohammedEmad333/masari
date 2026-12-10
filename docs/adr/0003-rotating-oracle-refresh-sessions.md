@@ -1,7 +1,8 @@
 # ADR 0003 — Rotating Oracle refresh sessions
 
 - Date 2026-12-06
-- Status Proposed
+- Status Accepted
+- Accepted: 2026-12-07 (production Accounts API rollout approved and completed; Android release validation was pending at acceptance).
 
 ## Context
 

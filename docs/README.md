@@ -38,6 +38,12 @@ document before using it to make a release or production decision.
 | [Oracle-only AI migration](../server/ai-proxy/ORACLE_ONLY_MIGRATION.md) | AI authentication and PostgreSQL quota request flow |
 | [AI proxy README](../server/ai-proxy/README.md) | Server runtime, privacy and test instructions |
 
+## Current release QA
+
+- [v2.4.4 QA record](release-qa-v2.4.4.md): signed Android candidate,
+  CI, owner-reported device checks and production session evidence.
+  Official publication remains a separate approval and verification step.
+
 ## Historical QA records
 
 These records describe specific older release candidates. They are retained

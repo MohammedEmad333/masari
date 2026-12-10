@@ -4,7 +4,7 @@ name: masari-accounts-production
 
 services:
   accounts:
-    image: masari-accounts:oracle-e5e57de
+    image: masari-accounts:refresh-cd3abe7238f9
     container_name: masari-accounts-api
     command: ["node", "accounts_index.mjs"]
     init: true

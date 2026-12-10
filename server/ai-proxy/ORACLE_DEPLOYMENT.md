@@ -11,7 +11,7 @@ Firebase App Check, Firestore and Firebase Admin are not runtime dependencies.
 | Purpose | Container | Image | Host binding |
 |---|---|---|---|
 | AI proxy | `masari-ai-proxy` | `masari-ai-proxy:oracle-e5e57de` | `127.0.0.1:8097 -> 8096` |
-| Accounts API | `masari-accounts-api` | `masari-accounts:oracle-e5e57de` | `127.0.0.1:8101 -> 8098` |
+| Accounts API | `masari-accounts-api` | `masari-accounts:refresh-cd3abe7238f9` | `127.0.0.1:8101 -> 8098` |
 | PostgreSQL | `masari-postgres` | `postgres:17-alpine` | private Compose network only |
 
 The production Compose project for AI and PostgreSQL is `ai-proxy`.
@@ -26,6 +26,44 @@ The existing production PostgreSQL volume is
 prune this volume during application deployments. PostgreSQL's internal
 service alias remains `masari-ai-postgres` for backwards-compatible DNS
 resolution, even though its container name is `masari-postgres`.
+
+## Refresh-session rollout record (2026-12-07 UTC)
+
+The operator reported successful deployment of Accounts API image
+`masari-accounts:refresh-cd3abe7238f9`, built from merged commit
+`cd3abe7238f95267099b113e5565d3c142deb00f`, using
+`compose.refresh-candidate.yaml` in the existing production project.
+
+- The pre-rollout encrypted database backup was restored in an isolated
+  PostgreSQL instance. Core data fingerprints matched and the additive
+  migration succeeded twice. A newer pre-deployment encrypted backup
+  passed checksum and archive-list checks; its copy outside the VM
+  matched the server checksum.
+- Accounts API started healthy with zero reported restarts. Local and public
+  health checks returned HTTP 200. Unauthenticated account access returned
+  HTTP 401 and GET refresh returned HTTP 405.
+- The session-family and refresh-token tables and nullable family column
+  exist. Account, Google identity, personal backup and calendar backup row
+  counts matched before and after deployment.
+- PostgreSQL and AI proxy container identities were unchanged; both remained
+  healthy.
+- The rollback image `masari-accounts:rollback-oracle-e5e57de` and the
+  original Compose definition were retained.
+
+On 2026-12-09 UTC, the operator reported successful synchronization of
+the canonical `compose.yaml` with the running Accounts candidate. The
+original Compose definition was retained separately. No containers were
+recreated, and all three services were reported healthy. Before future
+Compose operations, re-verify the canonical configuration, running image
+and rollback artifacts. Keep the additive database schema.
+
+The operator subsequently reported successful real-device Google sign-in,
+offline use, AI access and logout on the signed 2.4.4+29 candidate.
+Read-only PostgreSQL output corroborated session issuance, expiry,
+refresh-token rotation and revocation safety. See the
+[2.4.4 QA record](../../docs/release-qa-v2.4.4.md) for the evidence,
+limitations and release scope. These are operator-reported host and device
+results, not a live inspection performed by reading this repository.
 
 ## Staging topology
 

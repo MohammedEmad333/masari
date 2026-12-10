@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.4.4
 
 - Renew Masari cloud sessions automatically with 15-minute access tokens, 30-day sliding inactivity, and a 90-day absolute session limit.
 - Recover interrupted refresh requests without signing out the device. Logout and suspicious reuse invalidate the affected device session, and local study data remains available offline.

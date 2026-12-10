@@ -9,6 +9,4 @@ This directory records significant, durable Masari architecture decisions.
 
 | [0003 — Rotating Oracle refresh sessions](0003-rotating-oracle-refresh-sessions.md) | Device-scoped opaque access and refresh credentials with rotation, retry recovery and revocation. | Accepted |
 
-| [0004 — Persistent encrypted AI conversations](0004-persistent-encrypted-ai-conversations.md) | Account-scoped conversation history, encrypted at rest, locally cached and synchronized across signed-in devices. | Proposed |
-
 New decisions should use the next sequential four-digit number. Do not rewrite accepted decisions; supersede them with a new ADR.

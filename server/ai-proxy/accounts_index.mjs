@@ -9,7 +9,6 @@ import { PAIRING_SCHEMA } from './oracle_pairing.mjs';
 import { createGoogleOidcAccounts, GOOGLE_OIDC_ACCOUNT_SCHEMA } from './oracle_google_oidc_accounts.mjs';
 import { createPairingRateLimiter, PAIRING_RATE_SCHEMA } from './oracle_pairing_rate.mjs';
 import { createOracleAccountStore, ACCOUNT_DATA_SCHEMA } from './oracle_account_store.mjs';
-import { createOracleConversationStore, CONVERSATION_SCHEMA } from './oracle_conversation_store.mjs';
 import { createOracleAccountHandler } from './oracle_account_api.mjs';
 
 const passwordFile = process.env.MASARI_POSTGRES_PASSWORD_FILE;
@@ -23,12 +22,6 @@ const options = passwordFile ? {
   password: readFileSync(passwordFile, 'utf8').trim(),
 } : { connectionString };
 const pool = new pg.Pool({ ...options, max: 5, connectionTimeoutMillis: 5000 });
-const conversationKeyFile = process.env.MASARI_CONVERSATION_ENCRYPTION_KEY_FILE;
-if (!conversationKeyFile) throw new Error('Conversation encryption key file required');
-const conversationEncryptionKey = readFileSync(conversationKeyFile);
-if (conversationEncryptionKey.length !== 32) {
-  throw new Error('Conversation encryption key must contain exactly 32 bytes');
-}
 const audience = process.env.MASARI_GOOGLE_OAUTH_CLIENT_ID;
 const verifyGoogle = createGoogleOidcVerifier({ audience });
 try {
@@ -38,7 +31,6 @@ try {
   await pool.query(GOOGLE_OIDC_ACCOUNT_SCHEMA);
   await pool.query(PAIRING_RATE_SCHEMA);
   await pool.query(ACCOUNT_DATA_SCHEMA);
-  await pool.query(CONVERSATION_SCHEMA);
 } catch (error) {
   await pool.end();
   throw error;
@@ -72,7 +64,6 @@ const handler = createOracleAccountHandler({
   reserveIdentity: sub => reserveIdentity('masari-accounts-google:' + sub),
   trustProxy: process.env.MASARI_TRUST_PROXY === 'true',
   store: createOracleAccountStore({ pool }),
-  conversations: createOracleConversationStore({ pool, encryptionKey: conversationEncryptionKey }),
 });
 const pruneSessions = async () => {
   try {

@@ -85,19 +85,15 @@ async function readJson(req, limit) {
 export function createOracleAccountHandler({
   authenticate, verifyGoogle, exchangeGoogle,
   reserveClient, reserveIdentity, trustProxy = false, store, revokeSession,
-  refreshSession, revokeRefreshSession, reserveRefresh, conversations,
+  refreshSession, revokeRefreshSession, reserveRefresh,
 } = {}) {
   if ([authenticate, verifyGoogle, exchangeGoogle, reserveClient, reserveIdentity,
     revokeSession, refreshSession, revokeRefreshSession, reserveRefresh].some(f => typeof f !== 'function') ||
-    !store || typeof store.getDocument !== 'function' ||
-    !conversations || typeof conversations.listConversations !== 'function') {
+    !store || typeof store.getDocument !== 'function') {
     throw new TypeError('Oracle account handler dependencies required');
   }
   return async function handle(req, res) {
-    const requestUrl = new URL(req.url, 'http://localhost');
-    const path = requestUrl.pathname;
-    const conversationMatch = /^\/v1\/assistant\/conversations\/([0-9a-f-]{36})(?:\/(messages))?$/i.exec(path);
-    const conversationCollection = path === '/v1/assistant/conversations';
+    const path = req.url;
     if (req.method === 'GET' && path === '/health') {
       return reply(res, 200, { status: 'ok' });
     }
@@ -109,10 +105,7 @@ export function createOracleAccountHandler({
     const refresh = path === '/v1/auth/refresh';
     const refreshLogout = path === '/v1/auth/logout' &&
       req.headers.authorization?.startsWith('Bearer msrr_');
-    if (!exchange && !refresh && !authorized.has(path) &&
-        !conversationCollection && !conversationMatch) {
-      return reply(res, 404, { error: 'not_found' });
-    }
+    if (!exchange && !refresh && !authorized.has(path)) return reply(res, 404, { error: 'not_found' });
     if ((refresh || refreshLogout) && req.method !== 'POST') {
       return reply(res, 405, { error: 'method_not_allowed' });
     }
@@ -198,84 +191,6 @@ export function createOracleAccountHandler({
     }
     const id = account.uid;
     try {
-      if (conversationCollection) {
-        if (req.method === 'GET') {
-          const after = requestUrl.searchParams.get('after');
-          if (after !== null && !/^[0-9a-f-]{36}$/i.test(after)) {
-            return reply(res, 400, { error: 'invalid_cursor' });
-          }
-          return reply(res, 200, await conversations.listConversations(id, { after }));
-        }
-        if (req.method !== 'POST') return reply(res, 405, { error: 'method_not_allowed' });
-        const body = await readJson(req, 2048);
-        if (body.error) return reply(res, body.status, { error: body.error });
-        const value = body.value;
-        if (!allowed(value, ['id', 'title', 'createdAt']) ||
-            Object.keys(value).length !== 3 ||
-            !/^[0-9a-f-]{36}$/i.test(value.id ?? '') ||
-            !safeText(value.title, 80) || !value.title.trim() ||
-            !isoDate(value.createdAt)) {
-          return reply(res, 400, { error: 'invalid_conversation' });
-        }
-        return reply(res, 201, await conversations.createConversation(id, value));
-      }
-      if (conversationMatch) {
-        const conversationId = conversationMatch[1];
-        if (conversationMatch[2] === 'messages') {
-          if (req.method !== 'POST') return reply(res, 405, { error: 'method_not_allowed' });
-          const body = await readJson(req, 128 * 1024);
-          if (body.error) return reply(res, body.status, { error: body.error });
-          const value = body.value;
-          if (!allowed(value, ['messages']) || !Array.isArray(value.messages) ||
-              value.messages.length < 1 || value.messages.length > 100 ||
-              !value.messages.every(message =>
-                allowed(message, ['id', 'role', 'content', 'createdAt']) &&
-                Object.keys(message).length === 4 &&
-                /^[0-9a-f-]{36}$/i.test(message.id ?? '') &&
-                ['user', 'assistant'].includes(message.role) &&
-                typeof message.content === 'string' &&
-                message.content.trim().length > 0 &&
-                [...message.content].length <= 4000 &&
-                isoDate(message.createdAt))) {
-            return reply(res, 400, { error: 'invalid_messages' });
-          }
-          return reply(res, 200,
-            await conversations.appendMessages(id, conversationId, value.messages));
-        }
-        if (req.method === 'GET') {
-          const cursor = requestUrl.searchParams.get('cursor');
-          if (cursor !== null && cursor.length > 512) {
-            return reply(res, 400, { error: 'invalid_cursor' });
-          }
-          try {
-            const found = await conversations.getConversation(id, conversationId, { cursor });
-            return found === null
-              ? reply(res, 404, { error: 'conversation_not_found' })
-              : reply(res, 200, found);
-          } catch (error) {
-            if (error instanceof TypeError) return reply(res, 400, { error: 'invalid_cursor' });
-            throw error;
-          }
-        }
-        if (req.method === 'PATCH') {
-          const body = await readJson(req, 2048);
-          if (body.error) return reply(res, body.status, { error: body.error });
-          const value = body.value;
-          if (!allowed(value, ['title', 'titleUpdatedAt']) ||
-              Object.keys(value).length !== 2 ||
-              !safeText(value.title, 80) || !value.title.trim() ||
-              !isoDate(value.titleUpdatedAt)) {
-            return reply(res, 400, { error: 'invalid_conversation' });
-          }
-          return reply(res, 200,
-            await conversations.renameConversation(id, conversationId, value));
-        }
-        if (req.method === 'DELETE') {
-          await conversations.deleteConversation(id, conversationId);
-          return reply(res, 200, { status: 'deleted' });
-        }
-        return reply(res, 405, { error: 'method_not_allowed' });
-      }
       if (path === '/v1/auth/logout') {
         if (req.method !== 'POST') return reply(res, 405, { error: 'method_not_allowed' });
         await revokeSession(bearer);
@@ -332,17 +247,8 @@ export function createOracleAccountHandler({
       }
       return reply(res, 405, { error: 'method_not_allowed' });
     } catch (error) {
-      if (error?.code === 'backup_conflict' || error?.code === 'conversation_conflict') {
-        return reply(res, 409, { error: 'conflict' });
-      }
-      if (error?.code === 'conversation_not_found') {
-        return reply(res, 404, { error: 'conversation_not_found' });
-      }
-      if (error?.code === 'conversation_deleted') {
-        return reply(res, 410, { error: 'conversation_deleted' });
-      }
-      if (error instanceof TypeError) {
-        return reply(res, 400, { error: 'invalid_conversation' });
+      if (error?.code === 'backup_conflict') {
+        return reply(res, 409, { error: 'backup_conflict' });
       }
       // Never leak PostgreSQL, tokens or private backup data in errors.
       return reply(res, 503, { error: 'service_unavailable' });

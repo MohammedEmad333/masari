@@ -11,6 +11,7 @@ COPY index.mjs core.mjs postgres_quota.mjs \
      oracle_pairing_http.mjs oracle_provision.mjs \
      google_oidc.mjs client_identity.mjs \
      oracle_google_oidc_accounts.mjs \
+     oracle_conversation_store.mjs \
      accounts_index.mjs oracle_account_api.mjs oracle_account_store.mjs ./
 
 # Source files arrive from Git with restrictive modes on some server checkouts.

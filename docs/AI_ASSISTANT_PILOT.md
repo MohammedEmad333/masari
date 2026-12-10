@@ -17,6 +17,20 @@ study plans, notes, private links, tokens or backup contents.
 - The chat history shown in the screen is held in the current screen state;
   it is not read from Masari task or calendar storage.
 
+## Conversation history (planned)
+
+The planned service stores account-scoped titles and message bodies as
+AES-256-GCM ciphertext in PostgreSQL. The 32-byte key is a server secret
+outside the database. IDs and timestamps remain visible. This is encryption
+at rest, not end-to-end encryption: the server can decrypt history to build
+model context. Flutter will keep an encrypted local cache and queue offline
+changes. Explicit deletion uses durable tombstones; there is no automatic
+expiry.
+
+The feature is not released until local persistence, multi-device restore,
+offline reconciliation, rename/delete propagation and bounded model context
+have been implemented and tested on real devices.
+
 ## Server behavior
 
 The AI proxy authenticates Oracle sessions against PostgreSQL, reserves

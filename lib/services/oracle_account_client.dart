@@ -80,6 +80,17 @@ class OracleAccountClient {
 
   /// Local state for controls that must work when the access token expires
   /// offline. Showing a connected account does not initiate a refresh.
+  /// Account identity for opening the device's encrypted offline archive.
+  /// This reads secure storage only; it never triggers Google or network work.
+  Future<String?> storedAccountId() async {
+    try {
+      final session = (await _sessions.read()).session;
+      return session?.accountId;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<bool> hasStoredSession() async {
     try {
       final session = (await _sessions.read()).session;

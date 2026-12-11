@@ -70,7 +70,7 @@ results, not a live inspection performed by reading this repository.
 The Accounts API will require a 32-byte random key at
 `/run/secrets/conversation_encryption_key`, sourced from the host-only file
 `private/conversation_encryption_key`. Provision it once with
-`umask 077; openssl rand -out private/conversation_encryption_key 32; chmod 600 private/conversation_encryption_key`.
+`sudo install -o 1001 -g 1001 -m 0400 /dev/null private/conversation_encryption_key && sudo openssl rand -out private/conversation_encryption_key 32 && sudo chown 1001:1001 private/conversation_encryption_key && sudo chmod 0400 private/conversation_encryption_key`.
 
 Back up this key separately in the protected secrets-recovery process. Losing
 it makes encrypted conversation titles and messages unreadable. Never store

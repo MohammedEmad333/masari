@@ -39,7 +39,7 @@ language to TokenRouter. The server system instruction tells the model not to
 claim access to user calendars/tasks or to claim it has changed or scheduled
 anything.
 
-The proxy does not log prompts, bearer tokens or provider response bodies.
+The proxy does not log prompts, bearer tokens or provider response bodies. For multi-turn requests, the client sends only the most recent bounded messages from the active conversation; other conversations and Masari task/calendar data are excluded.
 Provider-side spending limits and retention/privacy terms must be configured
 and reviewed separately.
 

@@ -55,6 +55,7 @@ class AiAssistantClient {
   Future<String> ask({
     required String message,
     required String language,
+    List<Map<String, String>> history = const [],
   }) async {
     if (!_validEndpoint(_endpoint)) {
       throw const AiAssistantException('not_configured');
@@ -62,6 +63,18 @@ class AiAssistantClient {
     final prompt = message.trim();
     if (prompt.isEmpty || prompt.runes.length > 500) {
       throw const AiAssistantException('invalid_message');
+    }
+    if (history.length > 12 ||
+        history.any((item) => item.length != 2 ||
+            !{'user', 'assistant'}.contains(item['role']) ||
+            (item['content']?.trim().isEmpty ?? true) ||
+            (item['content']?.runes.length ?? 4001) > 4000)) {
+      throw const AiAssistantException('invalid_history');
+    }
+    if (history.any((item) => item['role'] == 'user' &&
+        RegExp(r'authtoken|export_execute\\.php|https?://|bearer\\s|password\\s*[:=]|AIza[0-9A-Za-z_-]{10,}', caseSensitive: false)
+            .hasMatch(item['content']!))) {
+      throw const AiAssistantException('sensitive_content');
     }
     if (!{'ar', 'en'}.contains(language)) {
       throw const AiAssistantException('invalid_language');
@@ -96,6 +109,7 @@ class AiAssistantClient {
               'message': prompt,
               'language': language,
               'consent': true,
+              if (history.isNotEmpty) 'history': history,
             }),
           )
           .timeout(const Duration(seconds: 30));

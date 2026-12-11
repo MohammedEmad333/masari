@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/ai_assistant_client.dart';
 import '../services/oracle_ai_session_store.dart';
 import '../services/oracle_account_client.dart';
+import '../services/assistant_conversation_repository.dart';
 import 'oracle_ai_pairing_screen.dart';
 
 /// Text-only AI chat. Sending happens only when the user taps Ask AI.
@@ -16,9 +17,13 @@ class AiAssistantScreen extends StatefulWidget {
   State<AiAssistantScreen> createState() => _AiAssistantScreenState();
 }
 
-class _AiAssistantScreenState extends State<AiAssistantScreen> {
+class _AiAssistantScreenState extends State<AiAssistantScreen> with WidgetsBindingObserver {
   final _question = TextEditingController();
   final _client = AiAssistantClient();
+  late final AssistantConversationRepository _conversations;
+  String? _activeConversationId;
+  List<AssistantConversation> _conversationList = [];
+  bool _conversationSyncing = false;
   bool _loading = false;
   String? _pendingQuestion;
   final List<({String question, String answer})> _history = [];
@@ -28,8 +33,196 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
   @override
   void initState() {
     super.initState();
-    _refreshConnection();
+    _conversations = AssistantConversationRepository();
+    WidgetsBinding.instance.addObserver(this);
+    _initializeConversations();
   }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _syncConversations();
+  }
+
+  Future<void> _initializeConversations() async {
+    await _refreshConnection();
+    if (!_oracleConnected || !OracleAccountClient.enabled) return;
+    try {
+      await _conversations.openForSignedInAccount();
+      await _syncConversations();
+      if (!mounted) return;
+      final items = _conversations.conversations;
+      setState(() {
+        _conversationList = items;
+        if (items.isNotEmpty) {
+          _activeConversationId = items.first.id;
+          _history..clear()..addAll(_pairs(items.first));
+        }
+      });
+    } catch (_) {}
+  }
+
+  List<({String question, String answer})> _pairs(AssistantConversation item) {
+    final result = <({String question, String answer})>[];
+    for (var i = 0; i < item.messages.length; i++) {
+      final message = item.messages[i];
+      if (message.role != 'user') continue;
+      final next = i + 1 < item.messages.length ? item.messages[i + 1] : null;
+      result.add((question: message.content, answer: next?.role == 'assistant' ? next.content : ''));
+    }
+    return result;
+  }
+
+  Future<void> _syncConversations() async {
+    if (!OracleAccountClient.enabled || _conversationSyncing || !_oracleConnected) return;
+    _conversationSyncing = true;
+    try {
+      await _conversations.synchronize();
+      if (!mounted) return;
+      final items = _conversations.conversations;
+      setState(() {
+        _conversationList = items;
+        if (_activeConversationId != null) {
+          final matches = items.where((v) => v.id == _activeConversationId);
+          if (matches.isNotEmpty) _history..clear()..addAll(_pairs(matches.first));
+        }
+      });
+    } catch (_) {
+      // Offline edits remain queued in the encrypted local archive.
+    } finally {
+      _conversationSyncing = false;
+    }
+  }
+
+  Future<void> _newConversation() async {
+    if (!OracleAccountClient.enabled || !_oracleConnected) {
+      setState(() {
+        _activeConversationId = null;
+        _history.clear();
+        _pendingQuestion = null;
+        _error = null;
+        _question.clear();
+      });
+      return;
+    }
+    try {
+      final item = await _conversations.create(arabic: widget.arabic);
+      if (!mounted) return;
+      setState(() {
+        _conversationList = _conversations.conversations;
+        _activeConversationId = item.id;
+        _history.clear();
+        _pendingQuestion = null;
+        _error = null;
+        _question.clear();
+      });
+      await _syncConversations();
+    } catch (_) {
+      if (mounted) setState(() => _error = t('Sign in to save conversations.', 'سجّل الدخول لحفظ المحادثات.'));
+    }
+  }
+
+  void _selectConversation(AssistantConversation item) {
+    Navigator.of(context).pop();
+    setState(() {
+      _activeConversationId = item.id;
+      _history..clear()..addAll(_pairs(item));
+      _error = null;
+      _pendingQuestion = null;
+      _question.clear();
+    });
+  }
+
+  Future<void> _renameConversation(AssistantConversation item) async {
+    final controller = TextEditingController(text: item.title);
+    final value = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(t('Rename conversation', 'إعادة تسمية المحادثة')),
+        content: TextField(controller: controller, maxLength: 80, autofocus: true),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text(t('Cancel', 'إلغاء'))),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, controller.text.trim()), child: Text(t('Save', 'حفظ'))),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (value == null || value.isEmpty) return;
+    await _conversations.rename(item.id, value);
+    if (!mounted) return;
+    setState(() => _conversationList = _conversations.conversations);
+    await _syncConversations();
+  }
+
+  Future<void> _deleteConversation(AssistantConversation item) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(t('Delete conversation?', 'حذف المحادثة؟')),
+        content: Text(t('This conversation will be deleted from your signed-in devices.', 'سيتم حذف المحادثة من أجهزتك المسجّلة.')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: Text(t('Cancel', 'إلغاء'))),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: Text(t('Delete', 'حذف'))),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await _conversations.delete(item.id);
+    if (!mounted) return;
+    setState(() {
+      _conversationList = _conversations.conversations;
+      if (_activeConversationId == item.id) {
+        _activeConversationId = null;
+        _history.clear();
+      }
+    });
+    await _syncConversations();
+  }
+
+  Widget _conversationDrawer() => Drawer(
+    child: SafeArea(
+      child: Column(
+        children: [
+          ListTile(
+            leading: const Icon(Icons.chat_bubble_outline),
+            title: Text(t('Conversations', 'المحادثات'), style: Theme.of(context).textTheme.titleLarge),
+            trailing: IconButton(
+              tooltip: t('New conversation', 'محادثة جديدة'),
+              onPressed: _loading ? null : _newConversation,
+              icon: const Icon(Icons.add),
+            ),
+          ),
+          const Divider(height: 1),
+          Expanded(
+            child: _conversationList.isEmpty
+                ? Center(child: Text(t('No saved conversations yet.', 'لا توجد محادثات محفوظة بعد.')))
+                : ListView.builder(
+                    itemCount: _conversationList.length,
+                    itemBuilder: (context, index) {
+                      final item = _conversationList[index];
+                      return ListTile(
+                        selected: item.id == _activeConversationId,
+                        leading: const Icon(Icons.chat_outlined),
+                        title: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        onTap: _loading ? null : () => _selectConversation(item),
+                        trailing: PopupMenuButton<String>(
+                          onSelected: (value) {
+                            if (value == 'rename') _renameConversation(item);
+                            if (value == 'delete') _deleteConversation(item);
+                          },
+                          itemBuilder: (_) => [
+                            PopupMenuItem(value: 'rename', child: Text(t('Rename', 'إعادة تسمية'))),
+                            PopupMenuItem(value: 'delete', child: Text(t('Delete', 'حذف'))),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+          ),
+          if (_conversationSyncing) const Padding(padding: EdgeInsets.all(12), child: LinearProgressIndicator()),
+        ],
+      ),
+    ),
+  );
 
   Future<void> _refreshConnection() async {
     try {
@@ -61,8 +254,10 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _question.dispose();
     _client.dispose();
+    _conversations.dispose();
     super.dispose();
   }
 
@@ -76,16 +271,47 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
     });
     final question = _question.text.trim();
     try {
-      final answer = await _client.ask(
-        message: question,
-        language: widget.arabic ? 'ar' : 'en',
-      );
-      if (mounted) {
-        setState(() {
-          _history.add((question: question, answer: answer));
-          _pendingQuestion = null;
-        });
-        _question.clear();
+      if (OracleAccountClient.enabled && _oracleConnected) {
+        if (_activeConversationId == null) {
+          final created = await _conversations.create(arabic: widget.arabic);
+          _activeConversationId = created.id;
+        }
+        final id = _activeConversationId!;
+        final item = _conversations.conversations.firstWhere((v) => v.id == id);
+        final contextMessages = item.messages
+            .where((m) => m.role == 'user' || m.role == 'assistant')
+            .toList()
+            .reversed
+            .take(12)
+            .toList()
+            .reversed
+            .map((m) => {'role': m.role, 'content': m.content})
+            .toList();
+        await _conversations.addMessage(id, 'user', question);
+        final answer = await _client.ask(
+          message: question,
+          language: widget.arabic ? 'ar' : 'en',
+          history: contextMessages,
+        );
+        await _conversations.addMessage(id, 'assistant', answer);
+        if (mounted) {
+          setState(() {
+            _history.add((question: question, answer: answer));
+            _conversationList = _conversations.conversations;
+            _pendingQuestion = null;
+          });
+          _question.clear();
+        }
+        await _syncConversations();
+      } else {
+        final answer = await _client.ask(message: question, language: widget.arabic ? 'ar' : 'en');
+        if (mounted) {
+          setState(() {
+            _history.add((question: question, answer: answer));
+            _pendingQuestion = null;
+          });
+          _question.clear();
+        }
       }
     } on AiAssistantException catch (error) {
       if (mounted) {
@@ -255,19 +481,18 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return Scaffold(
+      drawer: _conversationDrawer(),
       appBar: AppBar(
+        leading: Builder(builder: (context) => IconButton(
+          tooltip: t('Conversations', 'المحادثات'),
+          icon: const Icon(Icons.menu),
+          onPressed: () => Scaffold.of(context).openDrawer(),
+        )),
         title: Text(t('Study assistant', 'المساعد الدراسي')),
         actions: [
           IconButton(
             tooltip: t('New conversation', 'محادثة جديدة'),
-            onPressed: _loading
-                ? null
-                : () => setState(() {
-                    _history.clear();
-                    _pendingQuestion = null;
-                    _error = null;
-                    _question.clear();
-                  }),
+            onPressed: _loading ? null : _newConversation,
             icon: const Icon(Icons.add_comment_outlined),
           ),
         ],

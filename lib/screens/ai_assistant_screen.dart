@@ -248,6 +248,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> with WidgetsBindi
     if (openAccount == null || _loading) return;
     await openAccount();
     await _refreshConnection();
+    if (_oracleConnected) await _initializeConversations();
   }
 
   String t(String en, String ar) => widget.arabic ? ar : en;

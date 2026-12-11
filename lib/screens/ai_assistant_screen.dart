@@ -80,7 +80,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
       final next = i + 1 < item.messages.length ? item.messages[i + 1] : null;
       result.add((
         question: message.content,
-        answer: next?.role == 'assistant' ? next.content : '',
+        answer: next != null && next.role == 'assistant' ? next.content : '',
       ));
     }
     return result;
@@ -89,8 +89,9 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
   Future<void> _syncConversations() async {
     if (!OracleAccountClient.enabled ||
         _conversationSyncing ||
-        !_oracleConnected)
+        !_oracleConnected) {
       return;
+    }
     _conversationSyncing = true;
     try {
       await _conversations.synchronize();
@@ -100,10 +101,11 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
         _conversationList = items;
         if (_activeConversationId != null) {
           final matches = items.where((v) => v.id == _activeConversationId);
-          if (matches.isNotEmpty)
+          if (matches.isNotEmpty) {
             _history
               ..clear()
               ..addAll(_pairs(matches.first));
+          }
         }
       });
     } catch (_) {
@@ -137,13 +139,14 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
       });
       await _syncConversations();
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(
           () => _error = t(
             'Sign in to save conversations.',
             'سجّل الدخول لحفظ المحادثات.',
           ),
         );
+      }
     }
   }
 

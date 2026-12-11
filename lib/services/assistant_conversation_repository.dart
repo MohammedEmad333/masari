@@ -609,7 +609,7 @@ class AssistantConversationRepository {
     } while (cursor != null);
 
     return {
-      ...firstPage!,
+      ...firstPage,
       'messages': messages.map((m) => m.toJson()).toList(),
     };
   }

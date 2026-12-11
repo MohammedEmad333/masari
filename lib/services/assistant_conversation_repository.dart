@@ -139,7 +139,6 @@ class AssistantConversationLocalStore {
       'version': 1, 'nonce': base64Encode(box.nonce),
       'ciphertext': base64Encode(box.cipherText), 'mac': base64Encode(box.mac.bytes),
     }), flush: true);
-    if (await file.exists()) await file.delete();
     await tmp.rename(file.path);
   }
 
@@ -169,8 +168,7 @@ class AssistantConversationRepository {
   }
 
   Future<void> openForSignedInAccount() async {
-    final session = await _account.ensureValidSession();
-    final id = session?.accountId;
+    final id = await _account.storedAccountId();
     if (id == null) throw OracleAccountSessionUnavailable();
     if (_accountId == id) return;
     _items.clear(); await _local.close(); _accountId = id;
@@ -212,7 +210,11 @@ class AssistantConversationRepository {
 
   Future<void> synchronize() async {
     if (_syncing) return;
-    if (_accountId == null) await openForSignedInAccount();
+    if (_accountId == null) {
+      try { await openForSignedInAccount(); } catch (_) { return; }
+    }
+    final session = await _account.ensureValidSession();
+    if (session == null || session.accountId != _accountId) return;
     _syncing = true;
     try {
       for (final id in _items.keys.toList()) {
@@ -253,7 +255,20 @@ class AssistantConversationRepository {
         final local = _items[id];
         final deleted = meta['deletedAt'] == null ? null : DateTime.parse(meta['deletedAt'] as String).toUtc();
         if (deleted != null) {
-          if (local != null) _items[id] = local.copyWith(deletedAt: deleted, pendingDelete:false, pendingCreate:false, pendingRename:false, pendingMessageIds:{});
+          if (local != null) {
+            _items[id] = local.copyWith(
+              deletedAt: deleted, pendingDelete: false, pendingCreate: false,
+              pendingRename: false, pendingMessageIds: {},
+            );
+          } else {
+            _items[id] = AssistantConversation(
+              id: id, title: '',
+              createdAt: DateTime.parse(meta['createdAt'] as String).toUtc(),
+              updatedAt: DateTime.parse(meta['updatedAt'] as String).toUtc(),
+              titleUpdatedAt: DateTime.parse(meta['titleUpdatedAt'] as String).toUtc(),
+              deletedAt: deleted,
+            );
+          }
           continue;
         }
         final detailResponse = await _account.request('GET','/v1/assistant/conversations/$id');
@@ -267,8 +282,17 @@ class AssistantConversationRepository {
         } else {
           final merged = {for(final m in local.messages)m.id:m};
           for(final m in remote) { merged.putIfAbsent(m.id,()=>m); }
-          _items[id] = local.copyWith(messages:merged.values.toList()..sort((a,b)=>a.createdAt.compareTo(b.createdAt)),
-            pendingCreate:false,pendingRename:false);
+          final remoteTitleTime = DateTime.parse(detail['titleUpdatedAt'] as String).toUtc();
+          final remoteUpdatedAt = DateTime.parse(detail['updatedAt'] as String).toUtc();
+          final useRemoteTitle = !local.pendingRename && remoteTitleTime.isAfter(local.titleUpdatedAt);
+          _items[id] = local.copyWith(
+            title: useRemoteTitle ? detail['title'] as String : local.title,
+            titleUpdatedAt: useRemoteTitle ? remoteTitleTime : local.titleUpdatedAt,
+            updatedAt: remoteUpdatedAt.isAfter(local.updatedAt) ? remoteUpdatedAt : local.updatedAt,
+            messages: merged.values.toList()..sort((a,b)=>a.createdAt.compareTo(b.createdAt)),
+            pendingCreate: false,
+            pendingRename: local.pendingRename,
+          );
         }
       }
       await _save();

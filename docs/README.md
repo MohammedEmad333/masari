@@ -17,7 +17,7 @@ document before using it to make a release or production decision.
 
 | Document | Purpose |
 | --- | --- |
-| [AI assistant](AI_ASSISTANT_PILOT.md) | Current send flow, data boundaries, authentication and limits |
+| [AI assistant](AI_ASSISTANT_PILOT.md) | Assistant behavior, conversation persistence design, data boundaries and release status |
 | [Google OIDC and Oracle accounts](GOOGLE_ACCOUNT_INTEGRATION.md) | Identity, access and refresh tokens, account data and local-first boundaries |
 | [Glossary](GLOSSARY.md) | Shared Masari domain and architecture terminology |
 | [Architecture decisions](adr/README.md) | Accepted architectural decisions and rationale |

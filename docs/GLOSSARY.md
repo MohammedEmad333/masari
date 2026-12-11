@@ -6,6 +6,9 @@ Alphabetical definitions of domain and architecture terms used in the applicatio
 - **Access token** — Opaque bearer credential for an Oracle cloud request, valid for up to 15 minutes in a refreshable session.
 - **AI proxy** — Server-side endpoint that authenticates an Oracle session, enforces PostgreSQL quotas and forwards an explicitly submitted study-assistant question with its selected conversation context to the configured provider.
 - **Conversation tombstone** — A durable deletion marker that synchronizes an explicit conversation deletion across devices and prevents stale offline copies from restoring it.
+- **Encrypted conversation archive** — The account-scoped local snapshot of conversation metadata and messages, encrypted with AES-256-GCM and a device-bound key held in Android Secure Storage.
+- **Conversation pagination** — Cursor-based retrieval of conversation summaries and message pages so a new device can restore long histories without truncation.
+- **Offline conversation queue** — Locally persisted create, rename, message and delete operations that remain pending until the authenticated Oracle account can synchronize them.
 - **Automatic sync** — Opt-in synchronization of personal tasks and study plans between a device and the user's Oracle account. It is separate from local persistence.
 - **Device key** — Random Android installation secret bound to a session family. Oracle stores its SHA-256 hash.
 - **Google OIDC** — Google OpenID Connect identity proof used only when the user explicitly chooses to sign in.

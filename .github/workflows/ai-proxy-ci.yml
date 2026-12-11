@@ -47,6 +47,7 @@ jobs:
           docker compose -f server/ai-proxy/compose.oracle.yaml -f server/ai-proxy/compose.oracle-caddy-network.yaml config --quiet
           docker compose -f server/ai-proxy/compose.oracle.yaml -f server/ai-proxy/compose.oracle-postgres.yaml config --quiet
           docker compose -f server/ai-proxy/compose.oracle.yaml -f server/ai-proxy/compose.oracle-postgres.yaml -f server/ai-proxy/compose.oracle-accounts-caddy-network.yaml config --quiet
+          MASARI_GOOGLE_OAUTH_CLIENT_ID=ci-placeholder docker compose -f server/ai-proxy/compose.oracle-accounts-production.yaml config --quiet
       - name: Smoke-build production container image
         run: docker build -t masari-ai-proxy:ci server/ai-proxy
 

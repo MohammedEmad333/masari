@@ -42,6 +42,10 @@ No additional password, QR approval or old-device transfer is wanted.
 
 ## Consequences and risks
 
+- The local archive key is device-bound and stored separately from the archive.
+  Losing it makes that device cache unreadable; Oracle remains the cross-device
+  recovery source. An unreadable archive is preserved for recovery.
+- Android Backup excludes the encrypted archive because the key is not portable.
 - The server key is high-value. Back it up separately and restrict permissions.
   Key loss makes ciphertext unrecoverable; rotation needs re-encryption.
 - Server-side encryption does not protect against a compromised Accounts API

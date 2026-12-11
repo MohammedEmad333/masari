@@ -4,6 +4,8 @@
         <!-- Keep local user data eligible for backup, but never restore encrypted tokens. -->
         <exclude domain="sharedpref" path="FlutterSecureStorage" />
         <exclude domain="sharedpref" path="FlutterSecureStorage.xml" />
+        <!-- Conversation archives cannot be restored without their device-bound key. -->
+        <exclude domain="file" path="assistant_conversations/" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="FlutterSecureStorage" />

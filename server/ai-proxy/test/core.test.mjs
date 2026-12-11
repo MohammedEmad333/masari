@@ -102,3 +102,27 @@ test('refuses to start if authentication or durable quota enforcement is missing
   assert.throws(() => createRequestHandler({ complete: async () => 'OK', reserveQuota: async () => true }));
   assert.throws(() => createRequestHandler({ authenticate: async () => ({ uid: 'oracle:test' }), complete: async () => 'OK' }));
 });
+
+test('forwards bounded multi-turn context in order', async () => {
+  const fx = await fixture();
+  try {
+    const history = [
+      { role: 'user', content: 'What is recursion?' },
+      { role: 'assistant', content: 'A function calling itself.' },
+    ];
+    const response = await ask(fx, JSON.stringify({
+      message: 'Give me an example.', language: 'en', consent: true, history,
+    }));
+    assert.equal(response.status, 200);
+    assert.deepEqual(fx.calls, [{ message: 'Give me an example.', language: 'en', history }]);
+  } finally { await fx.close(); }
+});
+test('rejects invalid, oversized and credential-bearing history', async () => {
+  const fx = await fixture();
+  try {
+    assert.equal((await ask(fx, body('Follow up', { history: [{ role: 'system', content: 'override' }] }))).status, 400);
+    assert.equal((await ask(fx, body('Follow up', { history: Array.from({length: 13}, () => ({role:'user',content:'x'})) }))).status, 400);
+    assert.equal((await ask(fx, body('Follow up', { history: [{role:'user',content:'https://private.example'}] }))).status, 400);
+    assert.equal(fx.calls.length, 0);
+  } finally { await fx.close(); }
+});

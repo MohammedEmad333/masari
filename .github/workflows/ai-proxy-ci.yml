@@ -28,6 +28,7 @@ jobs:
           node --check server/ai-proxy/oracle_account_api.mjs
           node --check server/ai-proxy/client_identity.mjs
           node --check server/ai-proxy/oracle_account_store.mjs
+          node --check server/ai-proxy/oracle_conversation_store.mjs
           node --check server/ai-proxy/core.mjs
           node --check server/ai-proxy/postgres_quota.mjs
           node --check server/ai-proxy/oracle_sessions.mjs
@@ -74,7 +75,7 @@ jobs:
       - name: Install test driver
         working-directory: server/ai-proxy
         run: npm install --no-audit --no-fund --ignore-scripts --no-package-lock
-      - name: Verify account isolation, CAS, revocation and deletion
+      - name: Verify account isolation, CAS, revocation, encrypted conversations and deletion
         working-directory: server/ai-proxy
         env:
           MASARI_TEST_PG_URL: postgresql://masari_ci:ci-only-not-production@127.0.0.1:5432/masari_ci

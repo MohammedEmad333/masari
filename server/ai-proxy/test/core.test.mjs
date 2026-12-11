@@ -35,7 +35,7 @@ test('accepts explicitly consented Oracle-authenticated text only', async () => 
     const response = await ask(fx, body('Study schedule'));
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { answer: 'OK' });
-    assert.deepEqual(fx.calls, [{ message: 'Study schedule', language: 'en' }]);
+    assert.deepEqual(fx.calls, [{ message: 'Study schedule', language: 'en', history: [] }]);
   } finally { await fx.close(); }
 });
 test('rejects invalid Oracle sessions and no-consent requests', async () => {

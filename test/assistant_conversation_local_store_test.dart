@@ -1,4 +1,3 @@
-
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -51,15 +50,11 @@ void main() {
 
     await store.open(accountA);
     await store.writeAll({
-      'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa': conversation(
-        messages: [message],
-      ),
+      'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa': conversation(messages: [message]),
     });
     await store.close();
 
-    final archive = File(
-      '${root.path}/assistant_conversations/$accountA.enc',
-    );
+    final archive = File('${root.path}/assistant_conversations/$accountA.enc');
     final raw = await archive.readAsString();
     expect(raw, isNot(contains('Private study title')));
     expect(raw, isNot(contains('Private message body')));
@@ -68,7 +63,10 @@ void main() {
     final restored = await store.readAll();
     expect(restored, hasLength(1));
     expect(restored.values.single.title, 'Private study title');
-    expect(restored.values.single.messages.single.content, 'Private message body');
+    expect(
+      restored.values.single.messages.single.content,
+      'Private message body',
+    );
     await store.close();
   });
 
@@ -81,14 +79,18 @@ void main() {
     );
 
     await store.open(accountA);
-    await store.writeAll({'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa': conversation()});
+    await store.writeAll({
+      'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa': conversation(),
+    });
     await store.close();
 
     await store.open(accountB);
     expect(await store.readAll(), isEmpty);
     await store.writeAll({
-      'cccccccc-cccc-4ccc-8ccc-cccccccccccc':
-          conversation(id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', title: 'Other account'),
+      'cccccccc-cccc-4ccc-8ccc-cccccccccccc': conversation(
+        id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+        title: 'Other account',
+      ),
     });
     await store.close();
 
@@ -106,7 +108,9 @@ void main() {
       rootDirectory: root,
     );
     await first.open(accountA);
-    await first.writeAll({'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa': conversation()});
+    await first.writeAll({
+      'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa': conversation(),
+    });
     await first.close();
 
     keys.values.clear();
@@ -116,33 +120,36 @@ void main() {
     );
     await second.open(accountA);
     expect(await second.readAll(), isEmpty);
-    final files = Directory('${root.path}/assistant_conversations')
-        .listSync()
-        .whereType<File>()
-        .map((file) => file.path)
-        .toList();
+    final files = Directory(
+      '${root.path}/assistant_conversations',
+    ).listSync().whereType<File>().map((file) => file.path).toList();
     expect(files.any((path) => path.contains('.unreadable-')), isTrue);
     await second.close();
   });
 
-  test('rejects a tampered ciphertext instead of returning altered content', () async {
-    final root = await Directory.systemTemp.createTemp('masari-chat-');
-    addTearDown(() => root.delete(recursive: true));
-    final store = AssistantConversationLocalStore(
-      keyStore: MemoryConversationKeys(),
-      rootDirectory: root,
-    );
-    await store.open(accountA);
-    await store.writeAll({'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa': conversation()});
-    final archive = File(
-      '${root.path}/assistant_conversations/$accountA.enc',
-    );
-    final raw = await archive.readAsString();
-    final tampered = raw.replaceFirst('"ciphertext":"', '"ciphertext":"A');
-    await archive.writeAsString(tampered);
-    await expectLater(store.readAll(), throwsA(anything));
-    await store.close();
-  });
+  test(
+    'rejects a tampered ciphertext instead of returning altered content',
+    () async {
+      final root = await Directory.systemTemp.createTemp('masari-chat-');
+      addTearDown(() => root.delete(recursive: true));
+      final store = AssistantConversationLocalStore(
+        keyStore: MemoryConversationKeys(),
+        rootDirectory: root,
+      );
+      await store.open(accountA);
+      await store.writeAll({
+        'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa': conversation(),
+      });
+      final archive = File(
+        '${root.path}/assistant_conversations/$accountA.enc',
+      );
+      final raw = await archive.readAsString();
+      final tampered = raw.replaceFirst('"ciphertext":"', '"ciphertext":"A');
+      await archive.writeAsString(tampered);
+      await expectLater(store.readAll(), throwsA(anything));
+      await store.close();
+    },
+  );
 
   test('rejects malformed account identifiers', () async {
     final root = await Directory.systemTemp.createTemp('masari-chat-');

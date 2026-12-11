@@ -1,4 +1,3 @@
-
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -17,9 +16,8 @@ abstract interface class AssistantConversationKeyStore {
 
 class FlutterAssistantConversationKeyStore
     implements AssistantConversationKeyStore {
-  FlutterAssistantConversationKeyStore({
-    FlutterSecureStorage? storage,
-  }) : _storage = storage ?? const FlutterSecureStorage();
+  FlutterAssistantConversationKeyStore({FlutterSecureStorage? storage})
+    : _storage = storage ?? const FlutterSecureStorage();
 
   final FlutterSecureStorage _storage;
 
@@ -127,32 +125,31 @@ class AssistantConversation {
     'pendingMessageIds': pendingMessageIds.toList(),
   };
 
-  factory AssistantConversation.fromJson(Map<String, dynamic> json) =>
-      AssistantConversation(
-        id: json['id'] as String,
-        title: json['title'] as String,
-        createdAt: DateTime.parse(json['createdAt'] as String).toUtc(),
-        updatedAt: DateTime.parse(json['updatedAt'] as String).toUtc(),
-        titleUpdatedAt: DateTime.parse(
-          json['titleUpdatedAt'] as String,
-        ).toUtc(),
-        messages: (json['messages'] as List<dynamic>? ?? [])
-            .map(
-              (value) => AssistantMessage.fromJson(
-                Map<String, dynamic>.from(value as Map),
-              ),
-            )
-            .toList(),
-        deletedAt: json['deletedAt'] == null
-            ? null
-            : DateTime.parse(json['deletedAt'] as String).toUtc(),
-        pendingCreate: json['pendingCreate'] == true,
-        pendingRename: json['pendingRename'] == true,
-        pendingDelete: json['pendingDelete'] == true,
-        pendingMessageIds: Set<String>.from(
-          json['pendingMessageIds'] as List<dynamic>? ?? const [],
-        ),
-      );
+  factory AssistantConversation.fromJson(
+    Map<String, dynamic> json,
+  ) => AssistantConversation(
+    id: json['id'] as String,
+    title: json['title'] as String,
+    createdAt: DateTime.parse(json['createdAt'] as String).toUtc(),
+    updatedAt: DateTime.parse(json['updatedAt'] as String).toUtc(),
+    titleUpdatedAt: DateTime.parse(json['titleUpdatedAt'] as String).toUtc(),
+    messages: (json['messages'] as List<dynamic>? ?? [])
+        .map(
+          (value) => AssistantMessage.fromJson(
+            Map<String, dynamic>.from(value as Map),
+          ),
+        )
+        .toList(),
+    deletedAt: json['deletedAt'] == null
+        ? null
+        : DateTime.parse(json['deletedAt'] as String).toUtc(),
+    pendingCreate: json['pendingCreate'] == true,
+    pendingRename: json['pendingRename'] == true,
+    pendingDelete: json['pendingDelete'] == true,
+    pendingMessageIds: Set<String>.from(
+      json['pendingMessageIds'] as List<dynamic>? ?? const [],
+    ),
+  );
 }
 
 class AssistantConversationLocalStore {
@@ -259,16 +256,8 @@ class AssistantConversationLocalStore {
       throw const FormatException('Invalid conversation archive.');
     }
 
-    final box = SecretBox(
-      ciphertext,
-      nonce: nonce,
-      mac: Mac(mac),
-    );
-    final plain = await _aes.decrypt(
-      box,
-      secretKey: key,
-      aad: _aad(accountId),
-    );
+    final box = SecretBox(ciphertext, nonce: nonce, mac: Mac(mac));
+    final plain = await _aes.decrypt(box, secretKey: key, aad: _aad(accountId));
     final archive = jsonDecode(utf8.decode(plain));
     if (archive is! Map ||
         archive['accountId'] != accountId ||
@@ -560,9 +549,7 @@ class AssistantConversationRepository {
       if (response.statusCode != 200) {
         throw StateError('Conversation list restore failed.');
       }
-      final body = Map<String, dynamic>.from(
-        jsonDecode(response.body) as Map,
-      );
+      final body = Map<String, dynamic>.from(jsonDecode(response.body) as Map);
       final items = body['items'];
       if (items is! List) {
         throw const FormatException('Invalid conversation list response.');
@@ -599,9 +586,7 @@ class AssistantConversationRepository {
       if (response.statusCode != 200) {
         throw StateError('Conversation restore failed.');
       }
-      final page = Map<String, dynamic>.from(
-        jsonDecode(response.body) as Map,
-      );
+      final page = Map<String, dynamic>.from(jsonDecode(response.body) as Map);
       firstPage ??= page;
       if (page['deletedAt'] != null) {
         return {...page, 'messages': <Map<String, dynamic>>[]};
@@ -612,9 +597,7 @@ class AssistantConversationRepository {
       }
       for (final raw in rawMessages) {
         messages.add(
-          AssistantMessage.fromJson(
-            Map<String, dynamic>.from(raw as Map),
-          ),
+          AssistantMessage.fromJson(Map<String, dynamic>.from(raw as Map)),
         );
       }
 
@@ -625,7 +608,10 @@ class AssistantConversationRepository {
       cursor = next as String?;
     } while (cursor != null);
 
-    return {...firstPage!, 'messages': messages.map((m) => m.toJson()).toList()};
+    return {
+      ...firstPage!,
+      'messages': messages.map((m) => m.toJson()).toList(),
+    };
   }
 
   Future<void> synchronize() {
@@ -657,8 +643,7 @@ class AssistantConversationRepository {
     // message, rename, or create operations from another device.
     final initialSummaries = await _fetchAllRemoteSummaries();
     final remoteById = {
-      for (final summary in initialSummaries)
-        summary['id'] as String: summary,
+      for (final summary in initialSummaries) summary['id'] as String: summary,
     };
     for (final summary in initialSummaries) {
       if (summary['deletedAt'] == null) continue;
@@ -706,7 +691,9 @@ class AssistantConversationRepository {
       if (item.pendingCreate) {
         if (remote != null) {
           if (_date(remote['createdAt']) != item.createdAt) {
-            throw StateError('Conversation create conflict could not be verified.');
+            throw StateError(
+              'Conversation create conflict could not be verified.',
+            );
           }
           item = item.copyWith(pendingCreate: false);
         } else {
@@ -736,7 +723,9 @@ class AssistantConversationRepository {
             if (existing == null ||
                 existing['deletedAt'] != null ||
                 _date(existing['createdAt']) != item.createdAt) {
-              throw StateError('Conversation create conflict could not be verified.');
+              throw StateError(
+                'Conversation create conflict could not be verified.',
+              );
             }
             remoteById[id] = existing;
             item = item.copyWith(pendingCreate: false);
@@ -796,9 +785,7 @@ class AssistantConversationRepository {
         final response = await _account.request(
           'POST',
           '/v1/assistant/conversations/$id/messages',
-          data: {
-            'messages': batch.map((message) => message.toJson()).toList(),
-          },
+          data: {'messages': batch.map((message) => message.toJson()).toList()},
         );
         if (response.statusCode == 410) {
           final deletedAt = DateTime.now().toUtc();
@@ -880,8 +867,7 @@ class AssistantConversationRepository {
       final remoteTitleTime = _date(detail['titleUpdatedAt']);
       final remoteUpdatedAt = _date(detail['updatedAt']);
       final useRemoteTitle =
-          !local.pendingRename ||
-          remoteTitleTime.isAfter(local.titleUpdatedAt);
+          !local.pendingRename || remoteTitleTime.isAfter(local.titleUpdatedAt);
       final orderedMessages = merged.values.toList()
         ..sort((a, b) {
           final byTime = a.createdAt.compareTo(b.createdAt);
@@ -889,9 +875,7 @@ class AssistantConversationRepository {
         });
       _items[id] = local.copyWith(
         title: useRemoteTitle ? detail['title'] as String : local.title,
-        titleUpdatedAt: useRemoteTitle
-            ? remoteTitleTime
-            : local.titleUpdatedAt,
+        titleUpdatedAt: useRemoteTitle ? remoteTitleTime : local.titleUpdatedAt,
         updatedAt: remoteUpdatedAt.isAfter(local.updatedAt)
             ? remoteUpdatedAt
             : local.updatedAt,

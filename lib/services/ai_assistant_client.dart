@@ -65,15 +65,23 @@ class AiAssistantClient {
       throw const AiAssistantException('invalid_message');
     }
     if (history.length > 12 ||
-        history.any((item) => item.length != 2 ||
-            !{'user', 'assistant'}.contains(item['role']) ||
-            (item['content']?.trim().isEmpty ?? true) ||
-            (item['content']?.runes.length ?? 4001) > 4000)) {
+        history.any(
+          (item) =>
+              item.length != 2 ||
+              !{'user', 'assistant'}.contains(item['role']) ||
+              (item['content']?.trim().isEmpty ?? true) ||
+              (item['content']?.runes.length ?? 4001) > 4000,
+        )) {
       throw const AiAssistantException('invalid_history');
     }
-    if (history.any((item) => item['role'] == 'user' &&
-        RegExp(r'authtoken|export_execute\\.php|https?://|bearer\\s|password\\s*[:=]|AIza[0-9A-Za-z_-]{10,}', caseSensitive: false)
-            .hasMatch(item['content']!))) {
+    if (history.any(
+      (item) =>
+          item['role'] == 'user' &&
+          RegExp(
+            r'authtoken|export_execute\\.php|https?://|bearer\\s|password\\s*[:=]|AIza[0-9A-Za-z_-]{10,}',
+            caseSensitive: false,
+          ).hasMatch(item['content']!),
+    )) {
       throw const AiAssistantException('sensitive_content');
     }
     if (!{'ar', 'en'}.contains(language)) {

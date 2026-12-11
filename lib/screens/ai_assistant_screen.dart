@@ -17,7 +17,8 @@ class AiAssistantScreen extends StatefulWidget {
   State<AiAssistantScreen> createState() => _AiAssistantScreenState();
 }
 
-class _AiAssistantScreenState extends State<AiAssistantScreen> with WidgetsBindingObserver {
+class _AiAssistantScreenState extends State<AiAssistantScreen>
+    with WidgetsBindingObserver {
   final _question = TextEditingController();
   final _client = AiAssistantClient();
   late final AssistantConversationRepository _conversations;
@@ -55,7 +56,9 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> with WidgetsBindi
         _conversationList = items;
         if (items.isNotEmpty) {
           _activeConversationId = items.first.id;
-          _history..clear()..addAll(_pairs(items.first));
+          _history
+            ..clear()
+            ..addAll(_pairs(items.first));
         }
       });
     } catch (_) {}
@@ -67,13 +70,19 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> with WidgetsBindi
       final message = item.messages[i];
       if (message.role != 'user') continue;
       final next = i + 1 < item.messages.length ? item.messages[i + 1] : null;
-      result.add((question: message.content, answer: next?.role == 'assistant' ? next.content : ''));
+      result.add((
+        question: message.content,
+        answer: next?.role == 'assistant' ? next.content : '',
+      ));
     }
     return result;
   }
 
   Future<void> _syncConversations() async {
-    if (!OracleAccountClient.enabled || _conversationSyncing || !_oracleConnected) return;
+    if (!OracleAccountClient.enabled ||
+        _conversationSyncing ||
+        !_oracleConnected)
+      return;
     _conversationSyncing = true;
     try {
       await _conversations.synchronize();
@@ -83,7 +92,10 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> with WidgetsBindi
         _conversationList = items;
         if (_activeConversationId != null) {
           final matches = items.where((v) => v.id == _activeConversationId);
-          if (matches.isNotEmpty) _history..clear()..addAll(_pairs(matches.first));
+          if (matches.isNotEmpty)
+            _history
+              ..clear()
+              ..addAll(_pairs(matches.first));
         }
       });
     } catch (_) {
@@ -117,7 +129,13 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> with WidgetsBindi
       });
       await _syncConversations();
     } catch (_) {
-      if (mounted) setState(() => _error = t('Sign in to save conversations.', 'سجّل الدخول لحفظ المحادثات.'));
+      if (mounted)
+        setState(
+          () => _error = t(
+            'Sign in to save conversations.',
+            'سجّل الدخول لحفظ المحادثات.',
+          ),
+        );
     }
   }
 
@@ -125,7 +143,9 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> with WidgetsBindi
     Navigator.of(context).pop();
     setState(() {
       _activeConversationId = item.id;
-      _history..clear()..addAll(_pairs(item));
+      _history
+        ..clear()
+        ..addAll(_pairs(item));
       _error = null;
       _pendingQuestion = null;
       _question.clear();
@@ -138,10 +158,21 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> with WidgetsBindi
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(t('Rename conversation', 'إعادة تسمية المحادثة')),
-        content: TextField(controller: controller, maxLength: 80, autofocus: true),
+        content: TextField(
+          controller: controller,
+          maxLength: 80,
+          autofocus: true,
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text(t('Cancel', 'إلغاء'))),
-          FilledButton(onPressed: () => Navigator.pop(dialogContext, controller.text.trim()), child: Text(t('Save', 'حفظ'))),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(t('Cancel', 'إلغاء')),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.pop(dialogContext, controller.text.trim()),
+            child: Text(t('Save', 'حفظ')),
+          ),
         ],
       ),
     );
@@ -158,10 +189,21 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> with WidgetsBindi
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(t('Delete conversation?', 'حذف المحادثة؟')),
-        content: Text(t('This conversation will be deleted from your signed-in devices.', 'سيتم حذف المحادثة من أجهزتك المسجّلة.')),
+        content: Text(
+          t(
+            'This conversation will be deleted from your signed-in devices.',
+            'سيتم حذف المحادثة من أجهزتك المسجّلة.',
+          ),
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: Text(t('Cancel', 'إلغاء'))),
-          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: Text(t('Delete', 'حذف'))),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: Text(t('Cancel', 'إلغاء')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(t('Delete', 'حذف')),
+          ),
         ],
       ),
     );
@@ -184,7 +226,10 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> with WidgetsBindi
         children: [
           ListTile(
             leading: const Icon(Icons.chat_bubble_outline),
-            title: Text(t('Conversations', 'المحادثات'), style: Theme.of(context).textTheme.titleLarge),
+            title: Text(
+              t('Conversations', 'المحادثات'),
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
             trailing: IconButton(
               tooltip: t('New conversation', 'محادثة جديدة'),
               onPressed: _loading ? null : _newConversation,
@@ -194,7 +239,14 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> with WidgetsBindi
           const Divider(height: 1),
           Expanded(
             child: _conversationList.isEmpty
-                ? Center(child: Text(t('No saved conversations yet.', 'لا توجد محادثات محفوظة بعد.')))
+                ? Center(
+                    child: Text(
+                      t(
+                        'No saved conversations yet.',
+                        'لا توجد محادثات محفوظة بعد.',
+                      ),
+                    ),
+                  )
                 : ListView.builder(
                     itemCount: _conversationList.length,
                     itemBuilder: (context, index) {
@@ -202,23 +254,39 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> with WidgetsBindi
                       return ListTile(
                         selected: item.id == _activeConversationId,
                         leading: const Icon(Icons.chat_outlined),
-                        title: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-                        onTap: _loading ? null : () => _selectConversation(item),
+                        title: Text(
+                          item.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        onTap: _loading
+                            ? null
+                            : () => _selectConversation(item),
                         trailing: PopupMenuButton<String>(
                           onSelected: (value) {
                             if (value == 'rename') _renameConversation(item);
                             if (value == 'delete') _deleteConversation(item);
                           },
                           itemBuilder: (_) => [
-                            PopupMenuItem(value: 'rename', child: Text(t('Rename', 'إعادة تسمية'))),
-                            PopupMenuItem(value: 'delete', child: Text(t('Delete', 'حذف'))),
+                            PopupMenuItem(
+                              value: 'rename',
+                              child: Text(t('Rename', 'إعادة تسمية')),
+                            ),
+                            PopupMenuItem(
+                              value: 'delete',
+                              child: Text(t('Delete', 'حذف')),
+                            ),
                           ],
                         ),
                       );
                     },
                   ),
           ),
-          if (_conversationSyncing) const Padding(padding: EdgeInsets.all(12), child: LinearProgressIndicator()),
+          if (_conversationSyncing)
+            const Padding(
+              padding: EdgeInsets.all(12),
+              child: LinearProgressIndicator(),
+            ),
         ],
       ),
     ),
@@ -305,7 +373,10 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> with WidgetsBindi
         }
         await _syncConversations();
       } else {
-        final answer = await _client.ask(message: question, language: widget.arabic ? 'ar' : 'en');
+        final answer = await _client.ask(
+          message: question,
+          language: widget.arabic ? 'ar' : 'en',
+        );
         if (mounted) {
           setState(() {
             _history.add((question: question, answer: answer));
@@ -484,11 +555,13 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> with WidgetsBindi
     return Scaffold(
       drawer: _conversationDrawer(),
       appBar: AppBar(
-        leading: Builder(builder: (context) => IconButton(
-          tooltip: t('Conversations', 'المحادثات'),
-          icon: const Icon(Icons.menu),
-          onPressed: () => Scaffold.of(context).openDrawer(),
-        )),
+        leading: Builder(
+          builder: (context) => IconButton(
+            tooltip: t('Conversations', 'المحادثات'),
+            icon: const Icon(Icons.menu),
+            onPressed: () => Scaffold.of(context).openDrawer(),
+          ),
+        ),
         title: Text(t('Study assistant', 'المساعد الدراسي')),
         actions: [
           IconButton(

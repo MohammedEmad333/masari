@@ -46,10 +46,18 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
 
   Future<void> _initializeConversations() async {
     await _refreshConnection();
-    if (!_oracleConnected || !OracleAccountClient.enabled) return;
+    if (!OracleAccountClient.enabled) return;
     try {
+      // Local history is available with the stored account identity even when
+      // the access token is expired or the device is currently offline.
       await _conversations.openForSignedInAccount();
-      await _syncConversations();
+      if (_oracleConnected) {
+        try {
+          await _syncConversations();
+        } catch (_) {
+          // Keep the encrypted local archive usable while offline.
+        }
+      }
       if (!mounted) return;
       final items = _conversations.conversations;
       setState(() {

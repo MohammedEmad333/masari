@@ -608,10 +608,7 @@ class AssistantConversationRepository {
       cursor = next as String?;
     } while (cursor != null);
 
-    return {
-      ...firstPage,
-      'messages': messages.map((m) => m.toJson()).toList(),
-    };
+    return {...firstPage, 'messages': messages.map((m) => m.toJson()).toList()};
   }
 
   Future<void> synchronize() {

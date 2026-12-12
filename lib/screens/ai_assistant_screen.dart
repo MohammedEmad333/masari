@@ -724,11 +724,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
                   if (_loading) _typingIndicator(),
                   if (_error != null) ...[
                     const SizedBox(height: 8),
-                    _chatBubble(
-                      text: _error!,
-                      fromUser: false,
-                      isError: true,
-                    ),
+                    _chatBubble(text: _error!, fromUser: false, isError: true),
                     if (!OracleAccountClient.enabled &&
                         _error == _message('sign_in_required'))
                       TextButton.icon(

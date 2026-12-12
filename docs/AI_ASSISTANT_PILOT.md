@@ -14,16 +14,26 @@ study plans, notes, private links, tokens or backup contents.
   credential.
 - The current client limits a message to 500 characters and screens obvious
   URLs and credential-like strings before sending.
-- The chat history shown in the screen is held in the current screen state;
-  it is not read from Masari task or calendar storage.
+- For a signed-in Oracle account, conversations are persisted in an encrypted
+  local archive and queued changes synchronize when the account session and
+  network are available. Sending a new AI request still requires an explicit
+  Send action and network access.
+- Conversation history is separate from Masari task and calendar storage.
 
-## Conversation history (implementation status: unreleased)
+## Conversation history (merged to main; not released or deployed)
 
-The development branch contains account-scoped conversation APIs and an
-AES-256-GCM PostgreSQL store. The 32-byte server key is read from a protected
-host-only secret file; IDs and timestamps remain visible. This is encryption
-at rest, not end-to-end encryption: the Accounts API can decrypt history to
-build model context.
+The implementation is merged into `main` at
+`8668bae5064c77a5eedffc409a2951c30e1d5a3e`. It adds account-scoped
+conversation APIs and an AES-256-GCM PostgreSQL store. The 32-byte server
+key must be read from a protected host-only secret file; IDs and timestamps
+remain visible. This is encryption at rest, not end-to-end encryption: the
+Accounts API can decrypt history to build model context.
+
+A successful merge and CI run do not prove the production key has been
+provisioned, backed up or mounted, or that the production Accounts API has
+been deployed with conversation support. Follow the conversation-key gate
+in the [Oracle deployment runbook](../server/ai-proxy/ORACLE_DEPLOYMENT.md#conversation-encryption-key)
+before any production rollout.
 
 Flutter stores an account-scoped encrypted local snapshot using a device-bound
 key in Android Secure Storage. If an archive exists but its key is missing or
@@ -38,8 +48,13 @@ cursor pagination for conversation lists and long message histories. Explicit
 deletion clears local message content and server ciphertext while retaining a
 tombstone. There is no automatic expiry.
 
-This work remains unreleased until Flutter tests, Node tests, PostgreSQL
-integration, CI and real-device recovery/synchronization checks pass.
+The merged head passed automated Flutter format, analysis, tests, Android APK
+and AAB smoke builds, AI proxy Node.js CI and PostgreSQL integration CI.
+Real-device sign-in, offline recovery, cross-device pagination and
+synchronization, account switching and deletion checks remain release QA.
+The production key must also be provisioned and independently
+restore-tested before the Accounts API is deployed with this feature. This
+merge did not publish an app or deploy production services.
 
 ## Server behavior
 

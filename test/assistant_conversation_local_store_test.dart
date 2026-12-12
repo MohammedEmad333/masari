@@ -151,6 +151,37 @@ void main() {
     },
   );
 
+  test(
+    'preserves an archive when the stored device key is malformed',
+    () async {
+      final root = await Directory.systemTemp.createTemp('masari-chat-');
+      addTearDown(() => root.delete(recursive: true));
+      final keys = MemoryConversationKeys();
+      final store = AssistantConversationLocalStore(
+        keyStore: keys,
+        rootDirectory: root,
+      );
+      await store.open(accountA);
+      await store.writeAll({
+        'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa': conversation(),
+      });
+      await store.close();
+
+      keys.values['masari_ai_conversation_key_$accountA'] = 'not-base64';
+      final reopened = AssistantConversationLocalStore(
+        keyStore: keys,
+        rootDirectory: root,
+      );
+      await reopened.open(accountA);
+      expect(await reopened.readAll(), isEmpty);
+      final files = Directory(
+        '${root.path}/assistant_conversations',
+      ).listSync().whereType<File>().map((file) => file.path);
+      expect(files.any((path) => path.contains('.unreadable-')), isTrue);
+      await reopened.close();
+    },
+  );
+
   test('rejects malformed account identifiers', () async {
     final root = await Directory.systemTemp.createTemp('masari-chat-');
     addTearDown(() => root.delete(recursive: true));

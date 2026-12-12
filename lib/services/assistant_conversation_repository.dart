@@ -198,34 +198,33 @@ class AssistantConversationLocalStore {
 
     final file = File('${directory.path}/$accountId.enc');
     final keyName = 'masari_ai_conversation_key_$accountId';
-    var stored = await _keys.read(keyName);
-
-    if (stored == null) {
-      // An Android backup may contain the archive but not its device-bound
-      // Secure Storage key. Preserve that archive; never replace it in place.
-      if (await file.exists()) {
-        final orphan = File(
-          '${file.path}.unreadable-${DateTime.now().toUtc().microsecondsSinceEpoch}',
-        );
-        await file.rename(orphan.path);
+    final stored = await _keys.read(keyName);
+    List<int>? keyBytes;
+    if (stored != null) {
+      try {
+        final decoded = base64Decode(stored);
+        if (decoded.length == 32) keyBytes = decoded;
+      } on FormatException {
+        // A malformed Secure Storage value is treated as a missing device key.
       }
-      stored = base64Encode(_randomBytes(32));
-      await _keys.write(keyName, stored);
     }
-
-    final List<int> keyBytes;
-    try {
-      keyBytes = base64Decode(stored);
-    } on FormatException {
-      throw const FormatException('Invalid local encryption key.');
-    }
-    if (keyBytes.length != 32) {
-      throw const FormatException('Invalid local encryption key.');
+    if (keyBytes == null) {
+      await _preserveUnreadableFile(file);
+      keyBytes = _randomBytes(32);
+      await _keys.write(keyName, base64Encode(keyBytes));
     }
 
     _accountId = accountId;
     _file = file;
     _key = SecretKey(keyBytes);
+  }
+
+  Future<void> _preserveUnreadableFile(File file) async {
+    if (!await file.exists()) return;
+    final preserved = File(
+      '${file.path}.unreadable-${DateTime.now().toUtc().microsecondsSinceEpoch}',
+    );
+    await file.rename(preserved.path);
   }
 
   Future<Map<String, AssistantConversation>> readAll() async {
@@ -285,11 +284,7 @@ class AssistantConversationLocalStore {
 
   Future<void> quarantineUnreadableArchive() async {
     final file = _file;
-    if (file == null || !await file.exists()) return;
-    final preserved = File(
-      '${file.path}.unreadable-${DateTime.now().toUtc().microsecondsSinceEpoch}',
-    );
-    await file.rename(preserved.path);
+    if (file != null) await _preserveUnreadableFile(file);
   }
 
   Future<void> writeAll(
@@ -363,7 +358,7 @@ class AssistantConversationRepository {
     final result = _operations.then((_) => operation());
     _operations = result.then<void>(
       (_) {},
-      onError: (Object _, StackTrace __) {},
+      onError: (Object _, StackTrace _) {},
     );
     return result;
   }

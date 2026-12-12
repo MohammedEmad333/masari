@@ -116,7 +116,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
   }
 
   Future<void> _newConversation() async {
-    if (!OracleAccountClient.enabled || !_oracleConnected) {
+    if (!OracleAccountClient.enabled) {
       setState(() {
         _activeConversationId = null;
         _history.clear();
@@ -138,12 +138,22 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
         _question.clear();
       });
       await _syncConversations();
+    } on OracleAccountSessionUnavailable {
+      if (mounted) {
+        setState(() {
+          _activeConversationId = null;
+          _history.clear();
+          _pendingQuestion = null;
+          _error = null;
+          _question.clear();
+        });
+      }
     } catch (_) {
       if (mounted) {
         setState(
           () => _error = t(
-            'Sign in to save conversations.',
-            'سجّل الدخول لحفظ المحادثات.',
+            'Unable to create conversation.',
+            'تعذّر إنشاء المحادثة.',
           ),
         );
       }
@@ -351,7 +361,14 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
     });
     final question = _question.text.trim();
     try {
-      if (OracleAccountClient.enabled && _oracleConnected) {
+      if (OracleAccountClient.enabled) {
+        try {
+          await _conversations.openForSignedInAccount();
+        } on OracleAccountSessionUnavailable {
+          // Keep the existing ephemeral chat path when the user is signed out.
+        }
+      }
+      if (OracleAccountClient.enabled && _conversations.accountId != null) {
         if (_activeConversationId == null) {
           final created = await _conversations.create(arabic: widget.arabic);
           _activeConversationId = created.id;
@@ -368,6 +385,19 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
             .map((m) => {'role': m.role, 'content': m.content})
             .toList();
         await _conversations.addMessage(id, 'user', question);
+        if (mounted) {
+          final saved = _conversations.conversations.firstWhere(
+            (conversation) => conversation.id == id,
+          );
+          setState(() {
+            _history
+              ..clear()
+              ..addAll(_pairs(saved));
+            _conversationList = _conversations.conversations;
+            _pendingQuestion = null;
+          });
+          _question.clear();
+        }
         final answer = await _client.ask(
           message: question,
           language: widget.arabic ? 'ar' : 'en',
@@ -375,12 +405,16 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
         );
         await _conversations.addMessage(id, 'assistant', answer);
         if (mounted) {
+          final saved = _conversations.conversations.firstWhere(
+            (conversation) => conversation.id == id,
+          );
           setState(() {
-            _history.add((question: question, answer: answer));
+            _history
+              ..clear()
+              ..addAll(_pairs(saved));
             _conversationList = _conversations.conversations;
             _pendingQuestion = null;
           });
-          _question.clear();
         }
         await _syncConversations();
       } else {

@@ -10,5 +10,6 @@
     <device-transfer>
         <exclude domain="sharedpref" path="FlutterSecureStorage" />
         <exclude domain="sharedpref" path="FlutterSecureStorage.xml" />
+        <exclude domain="file" path="assistant_conversations/" />
     </device-transfer>
 </data-extraction-rules>

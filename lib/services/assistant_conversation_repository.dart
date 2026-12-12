@@ -388,8 +388,7 @@ class AssistantConversationRepository {
         '${hex.substring(20)}';
   }
 
-  Future<void> openForSignedInAccount() =>
-      _enqueue(_openForSignedInAccount);
+  Future<void> openForSignedInAccount() => _enqueue(_openForSignedInAccount);
 
   Future<void> _openForSignedInAccount() async {
     final id = await _account.storedAccountId();
@@ -439,11 +438,8 @@ class AssistantConversationRepository {
     return item;
   }
 
-  Future<AssistantMessage> addMessage(
-    String id,
-    String role,
-    String content,
-  ) => _enqueue(() => _addMessage(id, role, content));
+  Future<AssistantMessage> addMessage(String id, String role, String content) =>
+      _enqueue(() => _addMessage(id, role, content));
 
   Future<AssistantMessage> _addMessage(
     String id,
@@ -564,7 +560,9 @@ class AssistantConversationRepository {
     );
   }
 
-  Future<List<Map<String, dynamic>>> _fetchAllRemoteSummaries(OracleAccountSession session) async {
+  Future<List<Map<String, dynamic>>> _fetchAllRemoteSummaries(
+    OracleAccountSession session,
+  ) async {
     final summaries = <Map<String, dynamic>>[];
     final seenCursors = <String>{};
     String? cursor;
@@ -600,7 +598,10 @@ class AssistantConversationRepository {
     return summaries;
   }
 
-  Future<Map<String, dynamic>?> _fetchFullConversation(String id, OracleAccountSession session) async {
+  Future<Map<String, dynamic>?> _fetchFullConversation(
+    String id,
+    OracleAccountSession session,
+  ) async {
     final messages = <AssistantMessage>[];
     final seenCursors = <String>{};
     String? cursor;
@@ -756,7 +757,9 @@ class AssistantConversationRepository {
               continue;
             }
             if (existing == null ||
-                !_date(existing['createdAt']).isAtSameMomentAs(item.createdAt)) {
+                !_date(
+                  existing['createdAt'],
+                ).isAtSameMomentAs(item.createdAt)) {
               throw StateError(
                 'Conversation create conflict could not be verified.',
               );

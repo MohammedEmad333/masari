@@ -52,6 +52,30 @@ Google Web Client ID and issues opaque Oracle bearer sessions. The AI proxy
 validates those sessions against the same PostgreSQL database. Do not
 enable account enrollment for untrusted or automated requests.
 
+## Conversation encryption key gate
+
+Before deploying an Accounts API image that includes persistent AI
+conversations, follow the no-clobber key provisioning and recovery procedure
+in the [Oracle deployment runbook](ORACLE_DEPLOYMENT.md#conversation-encryption-key).
+
+- Never rerun key generation when `private/conversation_encryption_key`
+  already exists. A replacement key cannot decrypt existing conversation
+  ciphertext.
+- Verify the key is exactly 32 bytes and readable by the Accounts container
+  user without printing its contents.
+- Restore-test the independent protected recovery copy before deployment.
+- Keep staging and production encryption keys separate. Never mount the
+  production key into staging.
+- Do not deploy the conversation-enabled Accounts API until the key and its
+  recovery copy are verified. A healthy `/health` response alone does not
+  prove conversation encryption is configured correctly.
+
+After the key gate, perform real-device acceptance with disposable accounts:
+create and rename conversations; synchronize more than one page of summaries
+and messages; take one device offline; delete a conversation on the other
+device; reconnect and confirm the tombstone prevents stale resurrection;
+switch accounts and verify isolation; then restore history on a second device.
+
 ## Backups and two-device verification
 
 1. Take a custom-format PostgreSQL backup before server changes.

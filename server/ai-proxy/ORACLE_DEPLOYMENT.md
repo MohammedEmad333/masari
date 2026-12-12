@@ -67,16 +67,57 @@ results, not a live inspection performed by reading this repository.
 
 ## Conversation encryption key
 
-The Accounts API will require a 32-byte random key at
+The Accounts API requires exactly 32 random bytes at
 `/run/secrets/conversation_encryption_key`, sourced from the host-only file
-`private/conversation_encryption_key`. Provision it once with
-`sudo install -o 1001 -g 1001 -m 0400 /dev/null private/conversation_encryption_key && sudo openssl rand -out private/conversation_encryption_key 32 && sudo chown 1001:1001 private/conversation_encryption_key && sudo chmod 0400 private/conversation_encryption_key`.
+`private/conversation_encryption_key`.
 
-Back up this key separately in the protected secrets-recovery process. Losing
-it makes encrypted conversation titles and messages unreadable. Never store
-it in PostgreSQL, Git, logs or database backups. Do not recreate it when
-replacing the Accounts container. Production deployment is blocked until
-this key is provisioned and backed up.
+Run the following **once**, from the server directory that contains the
+`private/` directory. This creates a temporary file on the same filesystem
+and uses an atomic hard link that refuses to replace an existing destination:
+
+```bash
+set -euo pipefail
+umask 077
+test -d private
+key_file=private/conversation_encryption_key
+
+if sudo test -e "$key_file" || sudo test -L "$key_file"; then
+  echo "Conversation key already exists; refusing to replace it."
+  exit 1
+fi
+
+tmp_file="$(sudo mktemp private/.conversation_encryption_key.XXXXXX)"
+cleanup() { sudo rm -f "$tmp_file"; }
+trap cleanup EXIT
+
+sudo openssl rand -out "$tmp_file" 32
+sudo chown 1001:1001 "$tmp_file"
+sudo chmod 0400 "$tmp_file"
+
+# ln is atomic and fails if the destination already exists.
+sudo ln "$tmp_file" "$key_file"
+sudo rm "$tmp_file"
+trap - EXIT
+
+test "$(sudo stat -c '%s' "$key_file")" = "32"
+sudo stat -c '%U:%G %a %n' "$key_file"
+```
+
+If the destination already exists, stop. Do not rerun key generation, truncate
+the file, or replace it to resolve a permissions or startup error. Verify its
+size and ownership without printing its contents, then use the protected
+secrets-recovery process if the original key must be restored.
+
+Back up the exact key bytes separately in the approved encrypted
+secrets-recovery store. Restore-test that recovery copy in a separate protected
+location and compare the two files without displaying either file's contents.
+Keep the recovery copy outside this VM and restrict access. Losing the key
+makes encrypted conversation titles and messages unreadable. Never store it
+in PostgreSQL, Git, logs or database backups. Do not recreate or rotate it
+when replacing the Accounts container.
+
+Production deployment is blocked until the existing key is verified or
+provisioned once, and its independent recovery copy has been restore-tested.
 
 ## Staging topology
 

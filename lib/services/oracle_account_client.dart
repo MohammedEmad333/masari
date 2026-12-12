@@ -65,7 +65,17 @@ class OracleAccountClient {
         (uri.path.isNotEmpty && uri.path != '/')) {
       throw StateError('Oracle account API is not configured.');
     }
-    return uri.replace(path: path);
+    final target = Uri.parse(path);
+    if (target.hasScheme ||
+        target.hasAuthority ||
+        target.hasFragment ||
+        !target.path.startsWith('/')) {
+      throw ArgumentError.value(path, 'path', 'Expected an API path.');
+    }
+    return uri.replace(
+      path: target.path,
+      queryParameters: target.hasQuery ? target.queryParameters : null,
+    );
   }
 
   /// Pure secure-storage lookup for startup, resume and screen status.

@@ -8,6 +8,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'oracle_account_client.dart';
+import 'oracle_account_session_store.dart';
 
 abstract interface class AssistantConversationKeyStore {
   Future<String?> read(String key);
@@ -354,7 +355,18 @@ class AssistantConversationRepository {
 
   String? _accountId;
   Future<void>? _syncFuture;
-  Future<void> _saveQueue = Future<void>.value();
+  Future<void> _operations = Future<void>.value();
+
+  String? get accountId => _accountId;
+
+  Future<T> _enqueue<T>(Future<T> Function() operation) {
+    final result = _operations.then((_) => operation());
+    _operations = result.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace __) {},
+    );
+    return result;
+  }
 
   List<AssistantConversation> get conversations =>
       _items.values.where((item) => !item.isDeleted).toList()
@@ -376,9 +388,15 @@ class AssistantConversationRepository {
         '${hex.substring(20)}';
   }
 
-  Future<void> openForSignedInAccount() async {
+  Future<void> openForSignedInAccount() =>
+      _enqueue(_openForSignedInAccount);
+
+  Future<void> _openForSignedInAccount() async {
     final id = await _account.storedAccountId();
     if (id == null || !_uuid.hasMatch(id)) {
+      _items.clear();
+      _accountId = null;
+      await _local.close();
       throw OracleAccountSessionUnavailable();
     }
     if (_accountId == id && _local.isOpen) return;
@@ -399,15 +417,14 @@ class AssistantConversationRepository {
     await _save();
   }
 
-  Future<void> _save() {
-    final snapshot = Map<String, AssistantConversation>.from(_items);
-    final write = _saveQueue.then((_) => _local.writeAll(snapshot));
-    _saveQueue = write.catchError((Object _) {});
-    return write;
-  }
+  Future<void> _save() =>
+      _local.writeAll(Map<String, AssistantConversation>.from(_items));
 
-  Future<AssistantConversation> create({required bool arabic}) async {
-    if (_accountId == null) await openForSignedInAccount();
+  Future<AssistantConversation> create({required bool arabic}) =>
+      _enqueue(() => _create(arabic: arabic));
+
+  Future<AssistantConversation> _create({required bool arabic}) async {
+    await _openForSignedInAccount();
     final now = DateTime.now().toUtc();
     final item = AssistantConversation(
       id: _newUuid(),
@@ -426,7 +443,14 @@ class AssistantConversationRepository {
     String id,
     String role,
     String content,
+  ) => _enqueue(() => _addMessage(id, role, content));
+
+  Future<AssistantMessage> _addMessage(
+    String id,
+    String role,
+    String content,
   ) async {
+    await _openForSignedInAccount();
     final item = _items[id];
     final value = content.trim();
     if (item == null ||
@@ -452,7 +476,11 @@ class AssistantConversationRepository {
     return message;
   }
 
-  Future<void> rename(String id, String title) async {
+  Future<void> rename(String id, String title) =>
+      _enqueue(() => _rename(id, title));
+
+  Future<void> _rename(String id, String title) async {
+    await _openForSignedInAccount();
     final item = _items[id];
     final value = title.trim();
     if (item == null || item.isDeleted || value.isEmpty || value.length > 80) {
@@ -468,7 +496,10 @@ class AssistantConversationRepository {
     await _save();
   }
 
-  Future<void> delete(String id) async {
+  Future<void> delete(String id) => _enqueue(() => _delete(id));
+
+  Future<void> _delete(String id) async {
+    await _openForSignedInAccount();
     final item = _items[id];
     if (item == null || item.isDeleted) return;
     final now = DateTime.now().toUtc();
@@ -533,7 +564,7 @@ class AssistantConversationRepository {
     );
   }
 
-  Future<List<Map<String, dynamic>>> _fetchAllRemoteSummaries() async {
+  Future<List<Map<String, dynamic>>> _fetchAllRemoteSummaries(OracleAccountSession session) async {
     final summaries = <Map<String, dynamic>>[];
     final seenCursors = <String>{};
     String? cursor;
@@ -545,6 +576,7 @@ class AssistantConversationRepository {
       final response = await _account.request(
         'GET',
         '/v1/assistant/conversations$suffix',
+        boundSession: session,
       );
       if (response.statusCode != 200) {
         throw StateError('Conversation list restore failed.');
@@ -568,7 +600,7 @@ class AssistantConversationRepository {
     return summaries;
   }
 
-  Future<Map<String, dynamic>?> _fetchFullConversation(String id) async {
+  Future<Map<String, dynamic>?> _fetchFullConversation(String id, OracleAccountSession session) async {
     final messages = <AssistantMessage>[];
     final seenCursors = <String>{};
     String? cursor;
@@ -581,6 +613,7 @@ class AssistantConversationRepository {
       final response = await _account.request(
         'GET',
         '/v1/assistant/conversations/$id$suffix',
+        boundSession: session,
       );
       if (response.statusCode == 404) return null;
       if (response.statusCode != 200) {
@@ -616,7 +649,7 @@ class AssistantConversationRepository {
     if (active != null) return active;
 
     // Set the single-flight future before _synchronize reaches its first await.
-    final operation = _synchronize();
+    final operation = _enqueue(_synchronize);
     _syncFuture = operation;
     return operation.whenComplete(() {
       if (identical(_syncFuture, operation)) _syncFuture = null;
@@ -624,12 +657,10 @@ class AssistantConversationRepository {
   }
 
   Future<void> _synchronize() async {
-    if (_accountId == null) {
-      try {
-        await openForSignedInAccount();
-      } on Object {
-        return;
-      }
+    try {
+      await _openForSignedInAccount();
+    } on OracleAccountSessionUnavailable {
+      return;
     }
 
     final accountId = _accountId;
@@ -638,7 +669,7 @@ class AssistantConversationRepository {
 
     // Pull tombstones first. A remote deletion must win over stale offline
     // message, rename, or create operations from another device.
-    final initialSummaries = await _fetchAllRemoteSummaries();
+    final initialSummaries = await _fetchAllRemoteSummaries(session);
     final remoteById = {
       for (final summary in initialSummaries) summary['id'] as String: summary,
     };
@@ -659,6 +690,7 @@ class AssistantConversationRepository {
         final response = await _account.request(
           'DELETE',
           '/v1/assistant/conversations/$id',
+          boundSession: session,
         );
         if (response.statusCode != 200) {
           throw StateError('Conversation deletion sync failed.');
@@ -687,7 +719,7 @@ class AssistantConversationRepository {
 
       if (item.pendingCreate) {
         if (remote != null) {
-          if (_date(remote['createdAt']) != item.createdAt) {
+          if (!_date(remote['createdAt']).isAtSameMomentAs(item.createdAt)) {
             throw StateError(
               'Conversation create conflict could not be verified.',
             );
@@ -697,6 +729,7 @@ class AssistantConversationRepository {
           final response = await _account.request(
             'POST',
             '/v1/assistant/conversations',
+            boundSession: session,
             data: {
               'id': id,
               'title': item.title,
@@ -708,7 +741,7 @@ class AssistantConversationRepository {
               jsonDecode(response.body) as Map,
             );
             if (created['id'] != id ||
-                _date(created['createdAt']) != item.createdAt) {
+                !_date(created['createdAt']).isAtSameMomentAs(item.createdAt)) {
               throw StateError('Conversation create response did not match.');
             }
             remoteById[id] = created;
@@ -716,10 +749,14 @@ class AssistantConversationRepository {
           } else if (response.statusCode == 409) {
             // A 409 is not success by itself. Verify that the authenticated
             // account already owns the same conversation and it is not deleted.
-            final existing = await _fetchFullConversation(id);
+            final existing = await _fetchFullConversation(id, session);
+            if (existing != null && existing['deletedAt'] != null) {
+              _items[id] = _tombstone(existing, item);
+              await _save();
+              continue;
+            }
             if (existing == null ||
-                existing['deletedAt'] != null ||
-                _date(existing['createdAt']) != item.createdAt) {
+                !_date(existing['createdAt']).isAtSameMomentAs(item.createdAt)) {
               throw StateError(
                 'Conversation create conflict could not be verified.',
               );
@@ -738,6 +775,7 @@ class AssistantConversationRepository {
         final response = await _account.request(
           'PATCH',
           '/v1/assistant/conversations/$id',
+          boundSession: session,
           data: {
             'title': item.title,
             'titleUpdatedAt': item.titleUpdatedAt.toIso8601String(),
@@ -777,11 +815,13 @@ class AssistantConversationRepository {
       final pendingMessages = item.messages
           .where((message) => item.pendingMessageIds.contains(message.id))
           .toList();
-      for (var offset = 0; offset < pendingMessages.length; offset += 50) {
-        final batch = pendingMessages.skip(offset).take(50).toList();
+      // Four maximum-size messages stay below the API request-body limit.
+      for (var offset = 0; offset < pendingMessages.length; offset += 4) {
+        final batch = pendingMessages.skip(offset).take(4).toList();
         final response = await _account.request(
           'POST',
           '/v1/assistant/conversations/$id/messages',
+          boundSession: session,
           data: {'messages': batch.map((message) => message.toJson()).toList()},
         );
         if (response.statusCode == 410) {
@@ -820,7 +860,7 @@ class AssistantConversationRepository {
 
     // Pull again after uploads so this device receives concurrent changes
     // and the server's final tombstone/title state.
-    final finalSummaries = await _fetchAllRemoteSummaries();
+    final finalSummaries = await _fetchAllRemoteSummaries(session);
     for (final summary in finalSummaries) {
       final id = summary['id'] as String;
       if (summary['deletedAt'] != null) {
@@ -828,7 +868,7 @@ class AssistantConversationRepository {
         continue;
       }
 
-      final detail = await _fetchFullConversation(id);
+      final detail = await _fetchFullConversation(id, session);
       if (detail == null) continue;
       if (detail['deletedAt'] != null) {
         _items[id] = _tombstone(detail, _items[id]);
@@ -843,6 +883,7 @@ class AssistantConversationRepository {
           )
           .toList();
       final local = _items[id];
+      if (local?.isDeleted == true) continue;
       if (local == null) {
         _items[id] = AssistantConversation(
           id: id,
@@ -884,8 +925,10 @@ class AssistantConversationRepository {
     await _save();
   }
 
-  Future<void> dispose() async {
+  Future<void> dispose() => _enqueue(() async {
     await _local.close();
+    _items.clear();
+    _accountId = null;
     if (_ownsAccount) _account.dispose();
-  }
+  });
 }

@@ -35,7 +35,7 @@ test('accepts explicitly consented Oracle-authenticated text only', async () => 
     const response = await ask(fx, body('Study schedule'));
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { answer: 'OK' });
-    assert.deepEqual(fx.calls, [{ message: 'Study schedule', language: 'en' }]);
+    assert.deepEqual(fx.calls, [{ message: 'Study schedule', language: 'en', history: [] }]);
   } finally { await fx.close(); }
 });
 test('rejects invalid Oracle sessions and no-consent requests', async () => {
@@ -101,4 +101,28 @@ test('enforces shared quota rejections before contacting TokenRouter', async () 
 test('refuses to start if authentication or durable quota enforcement is missing', () => {
   assert.throws(() => createRequestHandler({ complete: async () => 'OK', reserveQuota: async () => true }));
   assert.throws(() => createRequestHandler({ authenticate: async () => ({ uid: 'oracle:test' }), complete: async () => 'OK' }));
+});
+
+test('forwards bounded multi-turn context in order', async () => {
+  const fx = await fixture();
+  try {
+    const history = [
+      { role: 'user', content: 'What is recursion?' },
+      { role: 'assistant', content: 'A function calling itself.' },
+    ];
+    const response = await ask(fx, JSON.stringify({
+      message: 'Give me an example.', language: 'en', consent: true, history,
+    }));
+    assert.equal(response.status, 200);
+    assert.deepEqual(fx.calls, [{ message: 'Give me an example.', language: 'en', history }]);
+  } finally { await fx.close(); }
+});
+test('rejects invalid, oversized and credential-bearing history', async () => {
+  const fx = await fixture();
+  try {
+    assert.equal((await ask(fx, body('Follow up', { history: [{ role: 'system', content: 'override' }] }))).status, 400);
+    assert.equal((await ask(fx, body('Follow up', { history: Array.from({length: 13}, () => ({role:'user',content:'x'})) }))).status, 400);
+    assert.equal((await ask(fx, body('Follow up', { history: [{role:'user',content:'https://private.example'}] }))).status, 400);
+    assert.equal(fx.calls.length, 0);
+  } finally { await fx.close(); }
 });

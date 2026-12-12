@@ -65,7 +65,17 @@ class OracleAccountClient {
         (uri.path.isNotEmpty && uri.path != '/')) {
       throw StateError('Oracle account API is not configured.');
     }
-    return uri.replace(path: path);
+    final target = Uri.parse(path);
+    if (target.hasScheme ||
+        target.hasAuthority ||
+        target.hasFragment ||
+        !target.path.startsWith('/')) {
+      throw ArgumentError.value(path, 'path', 'Expected an API path.');
+    }
+    return uri.replace(
+      path: target.path,
+      queryParameters: target.hasQuery ? target.queryParameters : null,
+    );
   }
 
   /// Pure secure-storage lookup for startup, resume and screen status.
@@ -80,6 +90,17 @@ class OracleAccountClient {
 
   /// Local state for controls that must work when the access token expires
   /// offline. Showing a connected account does not initiate a refresh.
+  /// Account identity for opening the device's encrypted offline archive.
+  /// This reads secure storage only; it never triggers Google or network work.
+  Future<String?> storedAccountId() async {
+    try {
+      final session = (await _sessions.read()).session;
+      return session?.accountId;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<bool> hasStoredSession() async {
     try {
       final session = (await _sessions.read()).session;

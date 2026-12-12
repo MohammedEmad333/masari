@@ -6,6 +6,8 @@ import { createOracleDeviceSessions, DEVICE_SESSION_MIGRATION } from '../oracle_
 import { createPairingRateLimiter, PAIRING_RATE_SCHEMA } from '../oracle_pairing_rate.mjs';
 import { PAIRING_SCHEMA } from '../oracle_pairing.mjs';
 import { createGoogleOidcAccounts, GOOGLE_OIDC_ACCOUNT_SCHEMA } from '../oracle_google_oidc_accounts.mjs';
+import { createOracleConversationStore, CONVERSATION_SCHEMA } from '../oracle_conversation_store.mjs';
+import { randomUUID } from 'node:crypto';
 import {
   ACCOUNT_DATA_SCHEMA, BackupConflictError, createOracleAccountStore,
 } from '../oracle_account_store.mjs';
@@ -18,6 +20,7 @@ if (!databaseUrl) {
   let pool;
   let sessions;
   let store;
+  let conversations;
   let alice;
   let bob;
 
@@ -27,10 +30,12 @@ if (!databaseUrl) {
     await pool.query(PAIRING_SCHEMA);
     await pool.query(GOOGLE_OIDC_ACCOUNT_SCHEMA);
     await pool.query(ACCOUNT_DATA_SCHEMA);
+    await pool.query(CONVERSATION_SCHEMA);
     await pool.query(DEVICE_SESSION_MIGRATION);
     await pool.query(PAIRING_RATE_SCHEMA);
     sessions = createOracleSessions({ pool });
     store = createOracleAccountStore({ pool });
+    conversations = createOracleConversationStore({ pool, encryptionKey: Buffer.alloc(32, 0x5a) });
     alice = await sessions.createAccount();
     bob = await sessions.createAccount();
   });
@@ -65,9 +70,47 @@ if (!databaseUrl) {
     assert.equal(await store.getDocument(bob, 'personal'), null);
   });
 
+
+  test('encrypted conversations are isolated, idempotent and tombstoned', async () => {
+    const id = randomUUID();
+    const messageId = randomUUID();
+    const createdAt = new Date('2026-12-10T10:00:00.000Z');
+    await conversations.createConversation(alice, { id, title: 'Private study title', createdAt });
+    const message = {
+      id: messageId, role: 'user', content: 'Private study message',
+      createdAt: new Date(createdAt.getTime() + 1000),
+    };
+    const first = await conversations.appendMessages(alice, id, [message]);
+    assert.equal(first.inserted, 1);
+    const retry = await conversations.appendMessages(alice, id, [message]);
+    assert.equal(retry.inserted, 0);
+    assert.equal(retry.revision, first.revision);
+    assert.equal(await conversations.getConversation(bob, id), null);
+    const title = await pool.query('SELECT title_ciphertext FROM masari_ai_conversations WHERE account_id=$1 AND conversation_id=$2',[alice,id]);
+    const body = await pool.query('SELECT ciphertext,nonce,auth_tag FROM masari_ai_conversation_messages WHERE account_id=$1 AND conversation_id=$2',[alice,id]);
+    assert.equal(title.rows[0].title_ciphertext.toString('utf8').includes('Private study title'),false);
+    assert.equal(body.rows[0].ciphertext.toString('utf8').includes('Private study message'),false);
+    assert.equal(body.rows[0].nonce.length,12);
+    assert.equal(body.rows[0].auth_tag.length,16);
+    const restored = await conversations.getConversation(alice,id);
+    assert.equal(restored.title,'Private study title');
+    assert.equal(restored.messages[0].content,'Private study message');
+    await conversations.renameConversation(alice,id,{title:'Renamed study',titleUpdatedAt:new Date(createdAt.getTime()+2000)});
+    const stale = await conversations.renameConversation(alice,id,{title:'Stale title',titleUpdatedAt:new Date(createdAt.getTime()+1500)});
+    assert.equal(stale.title,'Renamed study');
+    assert.equal(await conversations.deleteConversation(bob,id),false);
+    assert.equal(await conversations.deleteConversation(alice,id),true);
+    const tombstone = await conversations.getConversation(alice,id);
+    assert.ok(tombstone.deletedAt);
+    assert.equal(tombstone.messages.length,0);
+    await assert.rejects(conversations.appendMessages(alice,id,[message]),{code:'conversation_deleted'});
+  });
+
   test('real sessions revoke and account deletion removes linked records', async () => {
     const issued = await sessions.issueSession(alice);
     assert.deepEqual(await sessions.authenticate(issued.token), { uid: alice });
+    const conversationId = randomUUID();
+    await conversations.createConversation(alice,{id:conversationId,title:'Delete with account',createdAt:new Date('2026-12-10T10:00:00.000Z')});
     await store.putDocument(alice, 'calendar', {
       version: 1, salt: 'YWJj', nonce: 'YWJj', ciphertext: 'YWJj', mac: 'YWJj',
     });
@@ -77,6 +120,7 @@ if (!databaseUrl) {
     await store.deleteAccount(alice);
     assert.equal(await sessions.authenticate(issued.token), null);
     assert.equal(await store.getDocument(alice, 'calendar'), null);
+    assert.equal((await pool.query('SELECT 1 FROM masari_ai_conversations WHERE account_id=$1',[alice])).rowCount,0);
     assert.notEqual(await store.getDocument(bob, 'calendar'), null);
     await assert.rejects(sessions.issueSession(alice), /Account unavailable/);
     const session = await sessions.issueSession(bob);

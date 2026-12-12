@@ -18,11 +18,16 @@ services:
       PORT: "8098"
       MASARI_POSTGRES_HOST: masari-ai-postgres
       MASARI_POSTGRES_PASSWORD_FILE: /run/secrets/postgres_client_password
+      MASARI_CONVERSATION_ENCRYPTION_KEY_FILE: /run/secrets/conversation_encryption_key
       MASARI_GOOGLE_OAUTH_CLIENT_ID: "${MASARI_GOOGLE_OAUTH_CLIENT_ID:?Required}"
     volumes:
       - type: bind
         source: ./private/postgres_client_password
         target: /run/secrets/postgres_client_password
+        read_only: true
+      - type: bind
+        source: ./private/conversation_encryption_key
+        target: /run/secrets/conversation_encryption_key
         read_only: true
     ports:
       - "127.0.0.1:8101:8098"

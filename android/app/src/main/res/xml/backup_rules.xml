@@ -3,4 +3,6 @@
     <!-- Device-bound Android KeyStore keys cannot be restored on another phone. -->
     <exclude domain="sharedpref" path="FlutterSecureStorage" />
     <exclude domain="sharedpref" path="FlutterSecureStorage.xml" />
+    <!-- The archive is encrypted with a device-bound key excluded above. -->
+    <exclude domain="file" path="assistant_conversations/" />
 </full-backup-content>

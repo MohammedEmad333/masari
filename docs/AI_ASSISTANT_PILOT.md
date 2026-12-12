@@ -17,6 +17,30 @@ study plans, notes, private links, tokens or backup contents.
 - The chat history shown in the screen is held in the current screen state;
   it is not read from Masari task or calendar storage.
 
+## Conversation history (implementation status: unreleased)
+
+The development branch contains account-scoped conversation APIs and an
+AES-256-GCM PostgreSQL store. The 32-byte server key is read from a protected
+host-only secret file; IDs and timestamps remain visible. This is encryption
+at rest, not end-to-end encryption: the Accounts API can decrypt history to
+build model context.
+
+Flutter stores an account-scoped encrypted local snapshot using a device-bound
+key in Android Secure Storage. If an archive exists but its key is missing or
+invalid, the archive is preserved under an unreadable recovery filename; it
+is never silently overwritten with a new key. Android backup excludes the
+archive because its key is deliberately device-bound. Oracle remains the
+cross-device recovery source.
+
+Synchronization uses durable pending operations, account checks, tombstones
+before stale uploads, idempotent message IDs, verified create conflicts and
+cursor pagination for conversation lists and long message histories. Explicit
+deletion clears local message content and server ciphertext while retaining a
+tombstone. There is no automatic expiry.
+
+This work remains unreleased until Flutter tests, Node tests, PostgreSQL
+integration, CI and real-device recovery/synchronization checks pass.
+
 ## Server behavior
 
 The AI proxy authenticates Oracle sessions against PostgreSQL, reserves
@@ -25,7 +49,7 @@ language to TokenRouter. The server system instruction tells the model not to
 claim access to user calendars/tasks or to claim it has changed or scheduled
 anything.
 
-The proxy does not log prompts, bearer tokens or provider response bodies.
+The proxy does not log prompts, bearer tokens or provider response bodies. For multi-turn requests, the client sends only the most recent bounded messages from the active conversation; other conversations and Masari task/calendar data are excluded.
 Provider-side spending limits and retention/privacy terms must be configured
 and reviewed separately.
 

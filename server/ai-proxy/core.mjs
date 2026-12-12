@@ -55,7 +55,7 @@ export function createRequestHandler({
     }
 
     const declaredLength = Number(req.headers['content-length'] || 0);
-    if (declaredLength > 4096) {
+    if (declaredLength > 20 * 1024) {
       return reply(res, 413, { error: 'request_too_large' });
     }
     let bytes = 0;
@@ -63,7 +63,7 @@ export function createRequestHandler({
     try {
       for await (const chunk of req) {
         bytes += chunk.length;
-        if (bytes > 4096) {
+        if (bytes > 20 * 1024) {
           return reply(res, 413, { error: 'request_too_large' });
         }
         parts.push(chunk);
@@ -82,7 +82,7 @@ export function createRequestHandler({
     if (
       payload === null || typeof payload !== 'object' ||
       Array.isArray(payload) ||
-      Object.keys(payload).some(key => !['message', 'language', 'consent'].includes(key)) ||
+      Object.keys(payload).some(key => !['message', 'language', 'consent', 'history'].includes(key)) ||
       payload.consent !== true ||
       !['ar', 'en'].includes(payload.language) ||
       typeof payload.message !== 'string'
@@ -94,9 +94,32 @@ export function createRequestHandler({
       return reply(res, 400, { error: 'invalid_message_length' });
     }
 
+    const history = payload.history === undefined ? [] : payload.history;
+    if (!Array.isArray(history) || history.length > 12) {
+      return reply(res, 400, { error: 'invalid_history' });
+    }
+    let historyCharacters = 0;
+    for (const item of history) {
+      if (item === null || typeof item !== 'object' || Array.isArray(item) ||
+          Object.keys(item).length !== 2 ||
+          !['user', 'assistant'].includes(item.role) ||
+          typeof item.content !== 'string' || !item.content.trim() ||
+          [...item.content].length > 4000) {
+        return reply(res, 400, { error: 'invalid_history' });
+      }
+      historyCharacters += [...item.content].length;
+      if (historyCharacters > 12000) {
+        return reply(res, 400, { error: 'invalid_history' });
+      }
+    }
+
     // Reject obvious credential-bearing strings. This is defense in depth,
     // not a guarantee that arbitrary prose contains no private information.
     if (/authtoken|export_execute\.php|https?:\/\/|bearer\s|password\s*[:=]|AIza[0-9A-Za-z_-]{10,}/i.test(message)) {
+      return reply(res, 400, { error: 'sensitive_content' });
+    }
+    if (history.some(item => item.role === 'user' &&
+        /authtoken|export_execute\.php|https?:\/\/|bearer\s|password\s*[:=]|AIza[0-9A-Za-z_-]{10,}/i.test(item.content))) {
       return reply(res, 400, { error: 'sensitive_content' });
     }
     const timestamp = now();
@@ -131,7 +154,7 @@ export function createRequestHandler({
         // Deny by default if PostgreSQL or the budget limiter is unavailable.
         return reply(res, 503, { error: 'quota_service_unavailable' });
       }
-      const answer = await complete({ message, language: payload.language });
+      const answer = await complete({ message, language: payload.language, history });
       if (typeof answer !== 'string' || !answer.trim()) {
         return reply(res, 502, { error: 'empty_model_response' });
       }

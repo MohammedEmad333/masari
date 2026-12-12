@@ -144,6 +144,7 @@ export function createOracleAccountStore({ pool } = {}) {
       if (locked.rowCount !== 1) throw new Error('Account unavailable');
       // Keep a non-identifying disabled UUID record to prevent FK races.
       await client.query('UPDATE ai_accounts SET disabled_at=now() WHERE account_id=$1', [accountId]);
+      await client.query('DELETE FROM masari_ai_conversations WHERE account_id=$1', [accountId]);
       await client.query('DELETE FROM masari_account_documents WHERE account_id=$1', [accountId]);
       await client.query('DELETE FROM masari_account_profiles WHERE account_id=$1', [accountId]);
       await client.query('DELETE FROM ai_sessions WHERE account_id=$1', [accountId]);

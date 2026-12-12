@@ -74,6 +74,31 @@ void main() {
   }
 
   test(
+    'preserves cursor query parameters on authenticated API requests',
+    () async {
+      final store = OracleAccountSessionStore();
+      await store.write(
+        OracleAccountState(
+          deviceKey: deviceKey,
+          session: session(expired: false),
+        ),
+      );
+      final client = createClient(store, (request) async {
+        expect(request.url.path, '/v1/assistant/conversations');
+        expect(request.url.queryParameters['after'], accountId);
+        expect(request.headers['authorization'], 'Bearer $oldAccess');
+        return http.Response('{"items":[],"nextCursor":null}', 200);
+      });
+
+      final response = await client.request(
+        'GET',
+        '/v1/assistant/conversations?after=$accountId',
+      );
+      expect(response.statusCode, 200);
+    },
+  );
+
+  test(
     'local startup never refreshes guest, expired, or valid credentials',
     () async {
       final store = OracleAccountSessionStore();

@@ -14,6 +14,7 @@ import 'package:moodle_reminder/services/oracle_account_client.dart';
 import 'package:moodle_reminder/services/oracle_account_session_store.dart';
 import 'package:moodle_reminder/services/oracle_automatic_sync.dart';
 import 'package:moodle_reminder/services/task_plan_repository.dart';
+import 'package:moodle_reminder/services/unified_backup_codec.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -87,16 +88,15 @@ void main() {
         if (request.url.path == '/v1/auth/logout') {
           return http.Response('{"status":"signed_out"}', 200);
         }
-        expect(request.url.path, '/v1/backups/personal');
+        expect(request.url.path, '/v1/backups/unified');
         expect(request.headers['authorization'], 'Bearer $newToken');
         if (request.method == 'GET') {
           reads++;
           final body = {
             'revision': reads,
             'data': {
-              'schema': 1,
+              ...UnifiedBackupCodec.empty(),
               'manualTasks': reads == 1 ? [] : [remote.toJson()],
-              'plans': [],
             },
           };
           return http.Response(jsonEncode(body), 200);
@@ -111,8 +111,11 @@ void main() {
         endpoint: Uri.https('accounts.example.com'),
         googleIdentityToken: () async => fail('automatic sync invoked Google'),
       );
-      final sync = OracleAutomaticSync(controller, account: client)
-        ..enabled = true;
+      final sync = OracleAutomaticSync(
+        controller,
+        account: client,
+        library: library,
+      )..enabled = true;
       addTearDown(sync.dispose);
 
       await sync.sync();

@@ -1,8 +1,9 @@
+import 'unified_changes.dart';
 import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-/// Stores optional Moodle Web Services credentials on device only.
+/// Stores optional Moodle Web Services credentials in secure storage and the encrypted account backup.
 /// Never puts tokens in SharedPreferences, URLs or logs.
 class MoodleApiCredentialsStore {
   MoodleApiCredentialsStore(this._storage);
@@ -27,6 +28,7 @@ class MoodleApiCredentialsStore {
       key: storageKey,
       value: jsonEncode({'server': server.toString(), 'token': token.trim()}),
     );
+    unifiedChanges.add(null);
   }
 
   Future<({Uri server, String token})?> load() async {
@@ -53,5 +55,8 @@ class MoodleApiCredentialsStore {
     }
   }
 
-  Future<void> clear() => _storage.delete(key: storageKey);
+  Future<void> clear() async {
+    await _storage.delete(key: storageKey);
+    unifiedChanges.add(null);
+  }
 }

@@ -69,6 +69,12 @@ class _OracleAccountScreenState extends State<OracleAccountScreen> {
     });
     try {
       await _account.signIn();
+      try {
+        await widget.autoSync.setEnabled(true);
+      } catch (_) {
+        await _account.signOut();
+        rethrow;
+      }
       final profile = await _account.profile();
       if (mounted) {
         setState(() {
@@ -93,14 +99,23 @@ class _OracleAccountScreenState extends State<OracleAccountScreen> {
   Future<void> _signOut() async {
     setState(() => _busy = true);
     try {
-      await _account.signOut();
       await widget.autoSync.setEnabled(false);
+      await _account.signOut();
       if (mounted) {
         setState(() {
           _signedIn = false;
           _name = null;
           _status = t('Signed out.', 'تم تسجيل الخروج.');
         });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _status = t(
+            'Could not finish signing out. Retry.',
+            'تعذر إكمال تسجيل الخروج. حاول مجددًا.',
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -165,53 +180,56 @@ class _OracleAccountScreenState extends State<OracleAccountScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(t('Masari account', 'حساب مساري'))),
-    body: Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.account_circle_outlined, size: 64),
-            const SizedBox(height: 16),
-            Text(
-              _signedIn
-                  ? (_name ?? t('Oracle account connected', 'حساب Oracle متصل'))
-                  : t('Sign in to Masari', 'تسجيل الدخول إلى مساري'),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              t(
-                'Your account is stored on the Masari Oracle server. Local Moodle links remain on this device.',
-                'يُحفظ حسابك على خادم مساري في Oracle. روابط Moodle المحلية تبقى على هذا الجهاز.',
-              ),
-              textAlign: TextAlign.center,
-            ),
-            if (_status != null) ...[
+    body: SingleChildScrollView(
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.account_circle_outlined, size: 64),
               const SizedBox(height: 16),
-              Text(_status!, textAlign: TextAlign.center),
-            ],
-            const SizedBox(height: 20),
-            if (_busy)
-              const CircularProgressIndicator()
-            else if (!_signedIn)
-              FilledButton.icon(
-                onPressed: _signIn,
-                icon: const Icon(Icons.login),
-                label: Text(
-                  t('Continue with Google', 'المتابعة باستخدام Google'),
+              Text(
+                _signedIn
+                    ? (_name ??
+                          t('Oracle account connected', 'حساب Oracle متصل'))
+                    : t('Sign in to Masari', 'تسجيل الدخول إلى مساري'),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                t(
+                  'Signing in automatically syncs study data, private calendar links and Moodle API credentials. Masari encrypts them on the server. Files stay local.',
+                  'يبدأ تسجيل الدخول مزامنة بيانات الدراسة وروابط التقويم الخاصة وبيانات Moodle API تلقائياً. يشفّرها مساري على الخادم وتبقى الملفات محلية.',
                 ),
-              )
-            else ...[
-              OutlinedButton(
-                onPressed: _signOut,
-                child: Text(t('Sign out', 'تسجيل الخروج')),
+                textAlign: TextAlign.center,
               ),
-              TextButton(
-                onPressed: _deleteAccount,
-                child: Text(t('Delete Masari account', 'حذف حساب مساري')),
-              ),
+              if (_status != null) ...[
+                const SizedBox(height: 16),
+                Text(_status!, textAlign: TextAlign.center),
+              ],
+              const SizedBox(height: 20),
+              if (_busy)
+                const CircularProgressIndicator()
+              else if (!_signedIn)
+                FilledButton.icon(
+                  onPressed: _signIn,
+                  icon: const Icon(Icons.login),
+                  label: Text(
+                    t('Continue with Google', 'المتابعة باستخدام Google'),
+                  ),
+                )
+              else ...[
+                OutlinedButton(
+                  onPressed: _signOut,
+                  child: Text(t('Sign out', 'تسجيل الخروج')),
+                ),
+                TextButton(
+                  onPressed: _deleteAccount,
+                  child: Text(t('Delete Masari account', 'حذف حساب مساري')),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     ),

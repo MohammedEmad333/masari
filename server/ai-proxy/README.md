@@ -4,6 +4,8 @@ The AI proxy accepts only short-lived Oracle-issued bearer sessions. It has no
 Firebase Admin SDK, Firebase Authentication, Firebase App Check, or Firestore
 runtime dependency.
 
+See the [unified backup API](../../docs/UNIFIED_BACKUP.md) and [staging recovery checks](ORACLE_ACCOUNTS_ROLLOUT.md). Only the Accounts API handles snapshots.
+
 ## Runtime requirements
 
 - Node.js 22+

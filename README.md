@@ -50,11 +50,11 @@ Google sign-in is explicit and optional: opening Masari and background synchroni
 
 - The private Moodle iCalendar URL is a secret and is stored with Android secure storage.
 - Masari does not ask for a Moodle password.
-- Calendar links are encrypted on-device before optional Oracle backup.
+- [Unified sync](docs/UNIFIED_BACKUP.md) starts on sign-in. The server encrypts calendar links and Moodle API credentials before storage.
 - Android Secure Storage holds the session credentials. PostgreSQL stores token hashes and the expiry and revocation state for each device.
 - AI requests require an Oracle session. The proxy does not log prompts, bearer tokens or provider response bodies.
 - The app screens obvious links and credential-like strings from AI prompts, but users should still avoid submitting personal or confidential information.
-- Android backup rules exclude device-bound secure-storage preferences. Users must reconnect private Moodle links and re-enter optional API credentials after moving to a new device.
+- Android backup rules exclude device-bound secure-storage preferences. A new device can restore supported data from a successful unified sync. Local attachments remain on the original device.
 
 See [SECURITY.md](SECURITY.md) and the [documentation index](docs/README.md).
 

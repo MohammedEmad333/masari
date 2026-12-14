@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add automatic encrypted account backup, revision-aware sync and course metadata restore after Google sign-in. Preserve legacy documents and independent chat storage. Physical-device acceptance is pending.
+
 ## 2.4.4
 
 - Renew Masari cloud sessions automatically with 15-minute access tokens, 30-day sliding inactivity, and a 90-day absolute session limit.

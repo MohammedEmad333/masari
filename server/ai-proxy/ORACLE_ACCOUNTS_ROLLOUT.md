@@ -100,3 +100,27 @@ or `docker system prune` during deployment.
 
 For refresh-token rollout, follow the encrypted backup, isolated restore and
 compatibility checks in the [Oracle deployment runbook](ORACLE_DEPLOYMENT.md#session-rollout-and-backup-verification).
+
+## Unified snapshot staging gate
+
+Build the reviewed Dockerfile and run the Accounts entry point in isolated
+staging first. Check the proxy allows the 4 MiB request envelope over TLS.
+Verify that MASARI_CONVERSATION_ENCRYPTION_KEY_FILE already points to a
+readable random 32-byte binary secret (existing host path
+`private/conversation_encryption_key`). Do not print, replace, rotate or
+regenerate it. Stop if missing. Keep an independently protected key recovery
+copy separate from the database. The application derives key version 1 with
+HKDF-SHA256, 32 zero salt bytes and UTF-8 info `masari/unified-backup/v1`.
+Each write uses a fresh 12-byte nonce, a 16-byte tag and JSON array AAD
+containing masari/unified, version 1, authenticated UUID and revision.
+
+Use only synthetic data and a separate staging key for testing. Start
+accounts_index.mjs to initialize the additive table. Check old document
+counts and chat reads before and after. Write a synthetic snapshot, dump
+the isolated database, restore into a second isolated database and mount
+the same staging key. Verify authenticated GET matches, wrong-key GET fails,
+other accounts cannot read it and account deletion erases it. Verify
+[Android acceptance](../../docs/UNIFIED_BACKUP.md) before approval.
+For rollback revert the staging API and app together, retaining both
+schemas and the original key. Legacy builds cannot read unified updates.
+Never infer production recoverability from a passing unit test.

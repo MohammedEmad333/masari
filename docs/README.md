@@ -8,6 +8,7 @@ document before using it to make a release or production decision.
 
 | Document | Purpose | Status |
 | --- | --- | --- |
+| [Unified cloud backup and sync](UNIFIED_BACKUP.md) | API, migration, conflict handling and device validation | Proposed |
 | [Project overview](../README.md) | Current capabilities, installation, development and release overview | Current |
 | [Changelog](../CHANGELOG.md) | User-facing changes by release | Current |
 | [Contributing](../CONTRIBUTING.md) | Development checks and PR expectations | Current |

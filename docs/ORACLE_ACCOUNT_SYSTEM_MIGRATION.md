@@ -14,10 +14,11 @@ Oracle sessions and PostgreSQL is its only quota backend.
 
 ## Data and migration safety
 
-Local Moodle ICS links, task cache, study plans, reminders and library files
-remain local. Calendar links are encrypted on the device before an optional
-Oracle backup. Personal task/plan backup and automatic sync are separate
-account features and must be tested with disposable accounts before release.
+[Unified backup](UNIFIED_BACKUP.md) begins after Google sign-in. The Accounts
+API encrypts study data, calendar URLs and optional Moodle Web Services
+credentials before PostgreSQL persistence. University sessions and local
+attachments stay on device. Legacy personal and calendar records remain
+available through the original endpoints.
 
 Existing Firestore documents are not deleted or migrated automatically. The
 current application cannot access legacy Firestore backups. Users who need

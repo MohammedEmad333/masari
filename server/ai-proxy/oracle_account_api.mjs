@@ -1,3 +1,4 @@
+import { MAX_UNIFIED_BYTES, validUnified } from './unified_backup.mjs';
 import { clientIdentity } from './client_identity.mjs';
 import { validDeviceKey, validRefreshToken, validRetryKey } from './oracle_device_sessions.mjs';
 
@@ -85,7 +86,7 @@ async function readJson(req, limit) {
 export function createOracleAccountHandler({
   authenticate, verifyGoogle, exchangeGoogle,
   reserveClient, reserveIdentity, trustProxy = false, store, revokeSession,
-  refreshSession, revokeRefreshSession, reserveRefresh, conversations,
+  refreshSession, revokeRefreshSession, reserveRefresh, conversations, unified,
 } = {}) {
   if ([authenticate, verifyGoogle, exchangeGoogle, reserveClient, reserveIdentity,
     revokeSession, refreshSession, revokeRefreshSession, reserveRefresh].some(f => typeof f !== 'function') ||
@@ -102,7 +103,7 @@ export function createOracleAccountHandler({
     }
     const authorized = new Set([
       '/v1/auth/logout', '/v1/account/me',
-      '/v1/backups/personal', '/v1/backups/calendar',
+      '/v1/backups/unified', '/v1/backups/personal', '/v1/backups/calendar',
     ]);
     const exchange = path === '/v1/auth/google-oidc';
     const refresh = path === '/v1/auth/refresh';
@@ -194,6 +195,29 @@ export function createOracleAccountHandler({
     }
     const id = account.uid;
     try {
+      if (path === '/v1/backups/unified') {
+        if (requestUrl.search) return reply(res, 400, { error: 'unexpected_query' });
+        if (req.method === 'GET') {
+          const found = await unified.get(id);
+          return found ? reply(res, 200, found) : reply(res, 404, { error: 'backup_not_found' });
+        }
+        if (!['PUT', 'DELETE'].includes(req.method)) return reply(res, 405, { error: 'method_not_allowed' });
+        const expected = req.headers['x-backup-revision'];
+        if (typeof expected !== 'string' || !/^(0|[1-9][0-9]{0,14})$/.test(expected)) {
+          return reply(res, 400, { error: 'invalid_revision' });
+        }
+        let data = null;
+        if (req.method === 'PUT') {
+          const body = await readJson(req, MAX_UNIFIED_BYTES);
+          if (body.error) return reply(res, body.status, { error: body.error });
+          data = body.value.data;
+          if (Object.keys(body.value).length !== 1 || !validUnified(data)) {
+            return reply(res, 400, { error: 'invalid_backup' });
+          }
+        }
+        const revision = await unified.write(id, data, Number(expected));
+        return reply(res, 200, { revision, status: data ? 'saved' : 'deleted' });
+      }
       if (conversationCollection) {
         if (req.method === 'GET') {
           const after = requestUrl.searchParams.get('after');

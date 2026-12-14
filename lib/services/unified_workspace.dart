@@ -9,6 +9,7 @@ import 'moodle_api_credentials_store.dart';
 import 'task_plan_repository.dart';
 import 'oracle_account_session_store.dart';
 import 'unified_backup_codec.dart';
+import 'unified_changes.dart';
 
 /// Only these existing stores form the active workspace. Auth, chat and
 /// notification permissions are deliberately outside this allowlist.
@@ -17,7 +18,7 @@ class UnifiedWorkspace {
   final SharedPreferences prefs;
   final LocalCourseLibrary library;
   static const _secure = FlutterSecureStorage();
-  static const ownerKey = 'oracle_auto_sync_account_id_v1';
+  static const ownerKey = unifiedOwnerKey;
   static const _pending = 'unified_pending_v1';
   static const _feeds = 'moodle_calendar_sources_v1';
   static const _primary = 'moodle_calendar_url';
@@ -60,7 +61,7 @@ class UnifiedWorkspace {
     final id =
         (await OracleAccountSessionStore.shared.read()).session?.accountId;
     final previous = prefs.getString(ownerKey);
-    if (!pending && (id == null || previous == null || previous == id)) return;
+    if (!pending && (id == null || previous == id)) return;
     final workspace = UnifiedWorkspace(prefs, await LocalCourseLibrary.open());
     await workspace.recover();
     if (id != null) await workspace.switchTo(id);
@@ -103,7 +104,8 @@ class UnifiedWorkspace {
       ],
       'completed': raw[_done] ?? [],
       'offsets':
-          (raw[_hours] as List<String>?)?.map(int.parse).toList() ?? [24, 6, 1],
+          (raw[_hours] as List?)?.cast<String>().map(int.parse).toList() ??
+          [24, 6, 1],
       'theme': raw[_theme] ?? 'system',
       'locale': raw[_language] ?? 'en',
       'offline': raw[_offline] ?? false,

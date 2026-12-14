@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/deadline.dart';
 import 'ics_parser.dart';
+import 'unified_changes.dart';
 import 'moodle_calendar_link.dart';
 import 'calendar_source_merger.dart';
 
@@ -285,6 +286,8 @@ class CalendarRepository {
     String? calendarUrl,
     List<String>? additionalCalendarUrls,
   }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final owner = prefs.getString(unifiedOwnerKey);
     final url = (calendarUrl ?? await loadCalendarUrl())?.trim();
     if (url == null || url.isEmpty) {
       throw const CalendarSyncException('Add your Moodle calendar URL first.');
@@ -340,7 +343,12 @@ class CalendarRepository {
     if (failedCount > 0) {
       lastSyncWarning = 'Additional calendars failed: $failedCount';
     }
-    final prefs = await SharedPreferences.getInstance();
+    // A WorkManager download can outlive the active account or feed.
+    await prefs.reload();
+    if (prefs.getString(unifiedOwnerKey) != owner ||
+        await loadCalendarUrl() != previousUrl) {
+      throw const CalendarSyncException('Calendar source changed during sync.');
+    }
     await prefs.setString(
       _cacheKey,
       jsonEncode(upcoming.map((deadline) => deadline.toJson()).toList()),

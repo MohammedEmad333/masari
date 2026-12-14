@@ -55,7 +55,14 @@ class OracleAutomaticSync {
   Future<void> initialize() async {
     enabled = await _account.hasStoredSession();
     if (_disposed) return;
-    _port = ReceivePort()..listen((_) => _tick());
+    _port = ReceivePort()
+      ..listen((_) async {
+        if (_disposed || _switching) return;
+        await _running;
+        if (_disposed || _switching) return;
+        await controller.sync(silent: true);
+        await _tick();
+      });
     IsolateNameServer.registerPortWithName(_port!.sendPort, workerPort);
     if (enabled) {
       status.value = CloudState.waiting;

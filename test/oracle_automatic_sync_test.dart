@@ -140,4 +140,107 @@ void main() {
       expect(await client.currentSession(), isNull);
     },
   );
+  test(
+    'first sync imports personal once, then restores on a clean install and propagates deletion',
+    () async {
+      const id = 'b60cfadd-a659-48d3-a238-8b8ccf796632';
+      const url = 'https://moodle.example.org/ics?authtoken=fake';
+      final now = DateTime.now().toUtc();
+      final old = Deadline(uid: 'old', title: 'مهمة قديمة', due: now);
+      final local = Deadline(uid: 'new', title: 'مهمة جديدة', due: now);
+      Map<String, dynamic>? cloud;
+      var revision = 0, personalReads = 0;
+      final httpClient = MockClient((request) async {
+        http.Response respond(Object body) =>
+            http.Response.bytes(utf8.encode(jsonEncode(body)), 200);
+        if (request.url.path == '/v1/backups/personal') {
+          personalReads++;
+          expect(request.method, 'GET');
+          return respond({
+            'revision': 1,
+            'data': {
+              'schema': 1,
+              'manualTasks': [old.toJson()],
+              'plans': [],
+            },
+          });
+        }
+        expect(request.url.path, '/v1/backups/unified');
+        if (request.method == 'GET') {
+          return cloud == null
+              ? http.Response('{"error":"backup_not_found"}', 404)
+              : respond({'revision': revision, 'data': cloud});
+        }
+        expect(request.method, 'PUT');
+        expect(request.headers['x-backup-revision'], '$revision');
+        expect(request.body, isNot(contains('msr_')));
+        cloud = jsonDecode(utf8.decode(request.bodyBytes))['data'];
+        return respond({'revision': ++revision});
+      });
+      addTearDown(httpClient.close);
+      Future<OracleAutomaticSync> install() async {
+        SharedPreferences.setMockInitialValues({});
+        FlutterSecureStorage.setMockInitialValues({});
+        final store = OracleAccountSessionStore();
+        await store.write(
+          OracleAccountState(
+            deviceKey: 'e' * 64,
+            session: OracleAccountSession(
+              'msr_${'a' * 64}',
+              now.add(const Duration(minutes: 15)),
+              accountId: id,
+              refreshToken: 'msrr_${'b' * 64}',
+              refreshExpiresAt: now.add(const Duration(days: 30)),
+              absoluteExpiresAt: now.add(const Duration(days: 90)),
+            ),
+          ),
+        );
+        final dir = await Directory.systemTemp.createTemp();
+        addTearDown(() => dir.delete(recursive: true));
+        final controller = AppController(
+          CalendarRepository(),
+          reminderScheduler: () async {},
+        )..initialized = true;
+        addTearDown(controller.dispose);
+        final sync = OracleAutomaticSync(
+          controller,
+          library: LocalCourseLibrary(dir),
+          account: OracleAccountClient(
+            client: httpClient,
+            sessions: store,
+            endpoint: Uri.https('accounts.example.org'),
+            googleIdentityToken: () async => fail('unexpected Google UI'),
+          ),
+        );
+        addTearDown(sync.dispose);
+        return sync..enabled = true;
+      }
+
+      final first = await install();
+      final repo = CalendarRepository();
+      await repo.saveManualDeadlines([local]);
+      await repo.saveCalendarUrl(url);
+      await repo.saveReminderOffsets([12, 1]);
+      await first.sync();
+      expect(first.status.value, CloudState.synced);
+      expect(revision, 1);
+      final second = await install();
+      await second.sync();
+      expect(second.status.value, CloudState.synced);
+      expect(
+        second.controller.manualDeadlines.map((e) => e.title),
+        containsAll([old.title, local.title]),
+      );
+      expect(second.controller.reminderOffsets, [12, 1]);
+      expect(await repo.loadCalendarUrl(), url);
+      expect(revision, 1);
+      await repo.saveManualDeadlines([local]);
+      await second.sync();
+      expect(revision, 2);
+      expect(cloud!['manualTasks'].single['uid'], 'new');
+      await second.sync();
+      expect(personalReads, 1);
+      expect(revision, 2);
+    },
+  );
 }

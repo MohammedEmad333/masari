@@ -231,7 +231,24 @@ class UnifiedBackupCodec {
 
   // Missing base members are additions. A missing descendant of a known
   // member means deletion, even if the other device edited it offline.
-  static bool same(dynamic a, dynamic b) => jsonEncode(a) == jsonEncode(b);
+  // JSON object order varies between a migrated archive and local stores.
+  // Array order matters for calendar priority, course order and plan steps.
+  static bool same(dynamic a, dynamic b) {
+    if (identical(a, b)) return true;
+    if (a is Map && b is Map) {
+      return a.length == b.length &&
+          a.keys.every((k) => b.containsKey(k) && same(a[k], b[k]));
+    }
+    if (a is List && b is List) {
+      if (a.length != b.length) return false;
+      for (var i = 0; i < a.length; i++) {
+        if (!same(a[i], b[i])) return false;
+      }
+      return true;
+    }
+    return a == b;
+  }
+
   static dynamic _merge(
     String field,
     dynamic base,

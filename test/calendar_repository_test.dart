@@ -42,6 +42,34 @@ void main() {
         .setMockMethodCallHandler(channel, null);
   });
 
+  test('late calendar response never writes into a switched account', () async {
+    final prefs = await SharedPreferences.getInstance();
+    const key = 'oracle_auto_sync_account_id_v1';
+    await prefs.setString(key, 'A');
+    final client = MockClient((_) async {
+      await prefs.setString(key, 'B');
+      return http.Response(
+        'BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a-only\n'
+        'SUMMARY:Private\nDTSTART:20300504T100000Z\nEND:VEVENT\nEND:VCALENDAR',
+        200,
+      );
+    });
+    addTearDown(client.close);
+    final repo = CalendarRepository(client: client);
+    await expectLater(
+      repo.sync(calendarUrl: 'https://example.org/calendar.ics'),
+      throwsA(
+        isA<CalendarSyncException>().having(
+          (e) => e.message,
+          'message',
+          contains('source changed'),
+        ),
+      ),
+    );
+    expect(await repo.loadCalendarUrl(), isNull);
+    expect(await repo.loadCachedDeadlines(), isEmpty);
+  });
+
   test('private Moodle feeds require HTTPS before any network request', () async {
     var requested = false;
     final client = MockClient((request) async {

@@ -62,8 +62,7 @@ class UnifiedWorkspace {
         (await OracleAccountSessionStore.shared.read()).session?.accountId;
     final target = id ?? guest;
     final previous = prefs.getString(ownerKey);
-    if (!pending &&
-        (previous == target || (id == null && previous == null))) {
+    if (!pending && (previous == target || (id == null && previous == null))) {
       return;
     }
     final active =

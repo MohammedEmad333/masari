@@ -53,6 +53,9 @@ enable account enrollment for untrusted or automated requests.
 Before deploying an Accounts API image that includes persistent AI
 conversations, follow the no-clobber key provisioning and recovery procedure
 in the [Oracle deployment runbook](ORACLE_DEPLOYMENT.md#conversation-encryption-key).
+The live Accounts Compose file last reported by the operator is
+`/home/ubuntu/masari-accounts-production/compose.refresh-candidate.yaml`;
+inspect that exact file and its mounts before planning any rollout.
 
 - Never rerun key generation when `private/conversation_encryption_key`
   already exists. A replacement key cannot decrypt existing conversation

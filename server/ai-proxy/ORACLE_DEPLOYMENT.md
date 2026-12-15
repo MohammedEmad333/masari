@@ -71,9 +71,16 @@ The Accounts API requires exactly 32 random bytes at
 `/run/secrets/conversation_encryption_key`, sourced from the host-only file
 `private/conversation_encryption_key`.
 
-Run the following **once**, from the server directory that contains the
-`private/` directory. This creates a temporary file on the same filesystem
-and uses an atomic hard link that refuses to replace an existing destination:
+Run the following **once only after the original-key recovery check is
+complete**, from the server directory that contains the `private/` directory.
+Before generating anything, search all known host paths and Restic/off-host
+recovery snapshots for the original key. A PostgreSQL dump does not contain
+the key and cannot reconstruct it. If any plausible key or backup is found,
+restore-test that exact copy instead. If the original key and every recovery
+copy are confirmed unavailable, stop and obtain an explicit owner decision
+about permanent loss of existing encrypted conversations before generating
+a replacement. This creates a temporary file on the same filesystem and
+uses an atomic hard link that refuses to replace an existing destination:
 
 ```bash
 set -euo pipefail
@@ -195,10 +202,15 @@ docker compose -p masari-accounts-production \
   -f compose.oracle-accounts-production.yaml config --quiet
 ```
 
-Do not paste the OAuth value into logs or chat. The actual production
-deployment may be managed from the existing
-`~/masari-accounts-production/compose.yaml`; keep that file synchronized
-with this canonical template.
+Do not paste the OAuth value into logs or chat. The operator last reported
+the active Accounts Compose project as `masari-accounts-production`, using
+`/home/ubuntu/masari-accounts-production/compose.refresh-candidate.yaml`
+on 2026-12-15. Re-verify that exact file, image and mounts on the host before
+any deployment; this operator-reported file is the live configuration, while
+`compose.oracle-accounts-production.yaml` in the source checkout is only
+the canonical template. Never assume a template update changes the running
+project. Do not run `up`, `restart` or recreate containers without separate
+explicit production authorization.
 
 ## Backup and deployment safety
 

@@ -43,7 +43,6 @@ void main() {
         .setMockMethodCallHandler(channel, null);
   });
 
-
   test(
     'calendar and study mutations publish automatic unified-sync changes',
     () async {

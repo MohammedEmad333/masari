@@ -76,19 +76,51 @@ and messages; take one device offline; delete a conversation on the other
 device; reconnect and confirm the tombstone prevents stale resurrection;
 switch accounts and verify isolation; then restore history on a second device.
 
-## Backups and two-device verification
+## Unified backup and two-device verification
 
 1. Take a custom-format PostgreSQL backup before server changes.
 2. Verify SHA-256 and `pg_restore --list`.
-3. Restore a copy into an isolated test database/container.
-4. Upload personal tasks and plans from the primary device.
-5. Restore missing items on a second device.
-6. Enable automatic sync on both devices and test a new task/plan.
-7. Test encrypted Moodle calendar backup and restore with the same
-   user-supplied passphrase. The passphrase is not stored by Masari.
+3. Restore a copy into an isolated test database/container before testing
+   application rollback or schema changes.
+4. On device 1, explicitly sign in with disposable Google account A. Verify
+   the first unified snapshot includes primary and additional Moodle feeds,
+   feed labels, cached calendar/API/session events, manual tasks, plans and
+   steps, group tasks, completed state, reminder preferences, theme/language,
+   Moodle Web Services credentials and course/chapter/link metadata.
+5. Confirm the first backup and every later restore work without a backup
+   passphrase or a manual upload/restore action. On a clean device 2, sign in
+   with the same Google account A and verify the supported data is restored.
+6. Confirm local course files are not uploaded: device 2 shows an unavailable
+   local-file marker while the original file remains available on device 1.
+   Verify no local file path or file bytes appear in the request or database.
+7. Make independent edits on both devices while one is offline. Test a
+   revision race, HTTP 409 re-read/merge, deletion against a concurrent edit,
+   repeated retries, app restarts and reconnection. Verify convergence and
+   that deleted items do not reappear.
+8. Sign out from A, sign in with disposable account B, and verify that A's
+   calendars, credentials, tasks, reminders, course metadata and local paths
+   are not visible or uploaded under B. Sign back in as A and verify its
+   workspace is restored.
+9. Verify AI conversations continue to use their separate encrypted store
+   and are not duplicated inside the unified snapshot.
+10. Restore a staging database copy into a second isolated PostgreSQL instance
+    using the same staging key. Verify the unified snapshot round-trips,
+    ciphertext is not plaintext, a wrong key fails, and another account
+    cannot read it.
 
-Personal automatic sync merges missing tasks and plans. Local items win
-conflicts. Deletions are not synchronized in this release.
+## Legacy backup compatibility
+
+The old `personal` and `calendar` endpoints remain available for compatible
+older clients. The legacy calendar archive is encrypted using the user's
+passphrase; it is not automatically decrypted, imported, overwritten or
+deleted by unified sync. Recover that archive only with a compatible legacy
+build and its original passphrase. The new unified backup path uses the
+server-managed encryption key and never asks the user for a backup password.
+
+The unified sync uses the last acknowledged base snapshot and revision to
+merge additions, edits and deletions. A device must retain its account-scoped
+base to distinguish deletions from new additions. Do not clear or replace
+that base as a troubleshooting shortcut.
 
 ## Rollback and data safety
 

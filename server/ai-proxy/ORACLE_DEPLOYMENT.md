@@ -1,8 +1,8 @@
 # Masari Oracle production deployment
 
 Masari production uses one dedicated PostgreSQL 17 database for Oracle
-accounts, opaque sessions, personal backups, encrypted calendar backups,
-and AI quotas. The Android application and both server services use Google
+accounts, opaque sessions, legacy personal backups, legacy passphrase-encrypted
+calendar backups, unified encrypted account snapshots and AI quotas. The Android application and both server services use Google
 OIDC plus short-lived Oracle bearer sessions. Firebase Authentication,
 Firebase App Check, Firestore and Firebase Admin are not runtime dependencies.
 
@@ -112,12 +112,44 @@ Back up the exact key bytes separately in the approved encrypted
 secrets-recovery store. Restore-test that recovery copy in a separate protected
 location and compare the two files without displaying either file's contents.
 Keep the recovery copy outside this VM and restrict access. Losing the key
-makes encrypted conversation titles and messages unreadable. Never store it
-in PostgreSQL, Git, logs or database backups. Do not recreate or rotate it
-when replacing the Accounts container.
+makes encrypted conversation titles/messages and unified account snapshots
+unreadable. Never store it in PostgreSQL, Git, logs or database backups. Do
+not recreate or rotate it when replacing the Accounts container.
 
 Production deployment is blocked until the existing key is verified or
 provisioned once, and its independent recovery copy has been restore-tested.
+
+## Unified backup and legacy calendar compatibility
+
+The unified endpoint `/v1/backups/unified` uses the existing 32-byte
+`private/conversation_encryption_key` as the encryption master. It does not
+introduce a second production secret file. The Accounts API derives a
+purpose-separated AES-256-GCM key with HKDF-SHA256, a 32-byte zero salt and
+the UTF-8 info string `masari/unified-backup/v1`. Conversation encryption
+continues to use the original key bytes; never rotate or replace that key
+when enabling unified backups.
+
+New unified snapshots are encrypted by the Accounts API before PostgreSQL
+persistence. The user signs in with Google and is not asked for a separate
+backup passphrase. The server can decrypt the snapshot after authenticating
+the Oracle account; this is encryption at rest, not end-to-end encryption.
+The snapshot includes supported calendar, study, reminder, Moodle API and
+course metadata. Binary course files and local paths are excluded.
+
+The legacy `personal` endpoint and passphrase-encrypted `calendar` endpoint
+remain for older compatible clients. A legacy calendar archive is not the
+same format as the unified snapshot. Unified sync must not attempt to decrypt,
+import, overwrite or delete that archive. Restoring it still requires its
+original user-supplied passphrase and a compatible legacy build. The first
+unified sync can import supported legacy personal tasks/plans and current
+local calendar feeds; it does not migrate the old encrypted calendar blob.
+
+The historical two-device encrypted calendar restore recorded below refers
+to the legacy passphrase-based archive only. It is not acceptance evidence
+for the new unified endpoint. Run the separate unified staging and physical
+Android acceptance checks in
+[the Accounts rollout guide](ORACLE_ACCOUNTS_ROLLOUT.md) before production
+approval.
 
 ## Staging topology
 
@@ -213,8 +245,12 @@ stored backup outside this VM for disaster recovery.
 - Verify Google OIDC sign-in and Oracle session persistence on a real device.
 - Verify the AI proxy accepts the same Oracle bearer session.
 - Verify PostgreSQL quota reservations persist across restarts.
-- Verify personal backup ownership, revision conflicts, and account deletion.
-- Verify encrypted Moodle calendar backup round-trip on two devices.
+- Verify unified backup authentication, account isolation, revision conflicts,
+  encrypted persistence, restore and account deletion.
+- Verify two-device unified restore and automatic sync without a backup
+  passphrase, including offline merge, deletion propagation and account switch.
+- Test legacy passphrase-encrypted calendar backup round-trip only with a
+  compatible legacy build and the original passphrase.
 - Configure provider-side TokenRouter spending limits separately.
 - Never expose prompts, bearer tokens, pairing codes, Moodle calendar URLs,
   or personal backup contents in logs.
@@ -222,9 +258,14 @@ stored backup outside this VM for disaster recovery.
 ## Migration status
 
 The deployed production services use Oracle/PostgreSQL and have passed
-real-device Google sign-in, two AI questions, personal backup upload/restore,
-two-device automatic task/plan sync, and encrypted calendar-link restore.
-Database backups have been restored successfully in an isolated test.
+real-device Google sign-in, two AI questions, legacy personal backup
+upload/restore, two-device task/plan sync, and encrypted calendar-link restore.
+The recorded calendar-link restore was the legacy passphrase-based format;
+it does not validate the new unified backup endpoint. Database backups have
+been restored successfully in an isolated test.
 
-This document records the verified deployment state; it does not execute
-commands or modify the live server.
+Unified backup remains a separate rollout gate: complete isolated staging,
+master-key recovery verification and physical two-device Android acceptance
+before authorizing its production deployment. This document records the
+verified historical deployment state; it does not execute commands or modify
+the live server.

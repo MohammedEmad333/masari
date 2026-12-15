@@ -4,9 +4,10 @@
 
 Google OpenID Connect is used only to establish identity. The Oracle Accounts
 API verifies the Google token and can issue a device-bound access and refresh session.
-Account profiles, session hashes, personal task/plan backups, encrypted
-calendar backups and AI quota counters are stored in the Masari-owned
-PostgreSQL database.
+Account profiles, session hashes, unified encrypted account snapshots and AI
+quota counters are stored in the Masari-owned PostgreSQL database. The
+legacy personal task/plan and passphrase-encrypted calendar backup endpoints
+remain available for compatible older clients.
 
 The Android application has no Firebase Core, Firebase Authentication,
 Firebase App Check or Cloud Firestore runtime dependency. The AI proxy accepts
@@ -80,12 +81,19 @@ Official publication requires separate approval.
 2. Confirm Google OIDC audience and signing identities match the official
    Android application.
 3. Test session issuance, expiry, revocation, sign-out and account deletion.
-4. Test personal backups, revision conflicts and encrypted calendar backup
-   round-trips across devices.
-5. Confirm PostgreSQL quota reservations persist and reject over-limit calls.
-6. Test sign-in, sign-out, offline use, reminders, backups and the assistant
-   on physical Android devices.
-7. Preserve the existing Android application ID, signing identity and local
+4. Test unified backup authentication, account isolation, encrypted
+   persistence, revision conflicts, account deletion and restore across
+   devices without a backup passphrase.
+5. Verify the legacy personal and passphrase-encrypted calendar endpoints
+   remain compatible. Test legacy calendar restore only with a compatible
+   legacy build and its original passphrase; do not migrate or overwrite the
+   old encrypted calendar archive automatically.
+6. Confirm PostgreSQL quota reservations persist and reject over-limit calls.
+7. Test sign-in, sign-out, offline edits, conflict resolution, deletion
+   propagation, account switching, reminder rebuilding, local-file exclusion,
+   independent AI conversation sync and the assistant on physical Android
+   devices.
+8. Preserve the existing Android application ID, signing identity and local
    storage compatibility.
 
 A source merge or green CI run does not deploy the Oracle VM, update Caddy,

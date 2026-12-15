@@ -10,4 +10,4 @@ services:
 networks:
   caddy_network:
     external: true
-    name: \${CADDY_NETWORK:?Set_CADDY_NETWORK_to_the_verified_Caddy_network}
+    name: ${CADDY_NETWORK:?Set_CADDY_NETWORK_to_the_verified_Caddy_network}

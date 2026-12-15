@@ -49,7 +49,7 @@ services:
       MASARI_POSTGRES_HOST: postgres
       MASARI_POSTGRES_PASSWORD_FILE: /run/secrets/postgres_client_password
       MASARI_CONVERSATION_ENCRYPTION_KEY_FILE: /run/secrets/conversation_encryption_key
-      MASARI_GOOGLE_OAUTH_CLIENT_ID: "\${MASARI_GOOGLE_OAUTH_CLIENT_ID:?Set the existing Google Web Client ID}"
+      MASARI_GOOGLE_OAUTH_CLIENT_ID: "${MASARI_GOOGLE_OAUTH_CLIENT_ID:?Set the existing Google Web Client ID}"
     volumes:
       - type: bind
         source: ./private/staging/postgres_password
@@ -64,7 +64,7 @@ services:
         condition: service_healthy
     # Host Caddy may proxy to this loopback-only listener after route review.
     ports:
-      - "127.0.0.1:\${MASARI_STAGING_ACCOUNTS_HOST_PORT:-8102}:8098"
+      - "127.0.0.1:${MASARI_STAGING_ACCOUNTS_HOST_PORT:-8102}:8098"
     cap_drop:
       - ALL
     security_opt:

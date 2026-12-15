@@ -294,13 +294,15 @@ production Compose project or production database.
 
 ### Build the physical-device staging APK
 
-After the HTTPS staging health endpoint works, open GitHub Actions and run
-**Unified backup staging APK (manual)** on branch
-`feat/unified-account-cloud-sync`. Supply
-`https://masari-staging-accounts.edubridge.win` as the Accounts API URL.
-Leave the AI proxy input blank unless a separately isolated staging AI proxy
-has been deployed. This deliberately prevents a staging Oracle bearer from
-being sent to the production AI endpoint.
+Pushing changes to `feat/unified-account-cloud-sync` automatically
+triggers **Unified backup staging APK (manual)** and uploads a 14-day artifact
+configured for `https://masari-staging-accounts.edubridge.win`. The workflow
+also supports manual dispatch with an alternate HTTPS staging URL once the
+workflow is available on the repository's default branch. Leave the AI proxy
+input blank unless a separately isolated staging AI proxy has been deployed.
+This deliberately prevents a staging Oracle bearer from being sent to the
+production AI endpoint. Do not install or use the APK until the staging HTTPS
+endpoint has passed its health check.
 
 The workflow runs formatting, analysis and Flutter tests, builds an APK
 signed with the existing upload certificate, verifies its package and

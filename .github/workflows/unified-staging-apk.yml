@@ -1,6 +1,15 @@
 name: Unified backup staging APK (manual)
 
 on:
+  push:
+    branches:
+      - feat/unified-account-cloud-sync
+    paths:
+      - '.github/workflows/unified-staging-apk.yml'
+      - 'android/**'
+      - 'lib/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
   workflow_dispatch:
     inputs:
       accounts_api_url:
@@ -33,8 +42,8 @@ jobs:
 
       - name: Validate staging endpoints
         env:
-          ACCOUNTS_API_URL: ${{ inputs.accounts_api_url }}
-          AI_PROXY_URL: ${{ inputs.ai_proxy_url }}
+          ACCOUNTS_API_URL: ${{ inputs.accounts_api_url || 'https://masari-staging-accounts.edubridge.win' }}
+          AI_PROXY_URL: ${{ inputs.ai_proxy_url || '' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -108,8 +117,8 @@ jobs:
           PLAY_STORE_PASSWORD: ${{ secrets.PLAY_STORE_PASSWORD }}
           PLAY_KEY_ALIAS: ${{ secrets.PLAY_KEY_ALIAS }}
           PLAY_KEY_PASSWORD: ${{ secrets.PLAY_KEY_PASSWORD }}
-          ACCOUNTS_API_URL: ${{ inputs.accounts_api_url }}
-          AI_PROXY_URL: ${{ inputs.ai_proxy_url }}
+          ACCOUNTS_API_URL: ${{ inputs.accounts_api_url || 'https://masari-staging-accounts.edubridge.win' }}
+          AI_PROXY_URL: ${{ inputs.ai_proxy_url || '' }}
         run: |
           set -euo pipefail
           ARGS=(--dart-define="MASARI_ACCOUNTS_API_URL=$ACCOUNTS_API_URL")

@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:moodle_reminder/models/deadline.dart';
 import 'package:moodle_reminder/services/calendar_repository.dart';
+import 'package:moodle_reminder/services/unified_changes.dart';
 
 class _ChunkedCalendarClient extends http.BaseClient {
   _ChunkedCalendarClient(this.chunks);
@@ -40,6 +41,19 @@ void main() {
   tearDown(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, null);
+  });
+
+
+  test('calendar and study mutations publish automatic unified-sync changes', () async {
+    final events = unifiedChanges.stream.take(4).toList();
+    final repository = CalendarRepository();
+    await repository.saveCalendarUrl('https://moodle.example.edu/calendar.ics');
+    await repository.saveManualDeadlines([
+      Deadline(uid: 'manual', title: 'Homework', due: DateTime.utc(2030)),
+    ]);
+    await repository.saveReminderOffsets([24, 6, 1]);
+    await repository.saveLocale('ar');
+    expect(await events, hasLength(4));
   });
 
   test('late calendar response never writes into a switched account', () async {

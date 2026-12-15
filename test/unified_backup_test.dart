@@ -183,4 +183,26 @@ void main() {
       expect(await w.snapshot(), cloud);
     },
   );
+
+  test(
+    'startup parks the previous account workspace when its session is gone',
+    () async {
+      FlutterSecureStorage.setMockInitialValues({});
+      SharedPreferences.setMockInitialValues({
+        UnifiedWorkspace.ownerKey: 'account-a',
+        'manual_deadlines_v1': jsonEncode([task]),
+      });
+      final prefs = await SharedPreferences.getInstance();
+      final dir = await Directory.systemTemp.createTemp();
+      addTearDown(() => dir.delete(recursive: true));
+      final workspace = UnifiedWorkspace(prefs, LocalCourseLibrary(dir));
+
+      await UnifiedWorkspace.prepareStartup(workspace: workspace);
+
+      expect(workspace.owner, UnifiedWorkspace.guest);
+      expect(prefs.getString('manual_deadlines_v1'), isNull);
+      final parked = await workspace.read('workspace_account-a');
+      expect(parked?['manual_deadlines_v1'], jsonEncode([task]));
+    },
+  );
 }

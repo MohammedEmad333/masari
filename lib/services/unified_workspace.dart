@@ -55,16 +55,21 @@ class UnifiedWorkspace {
   ];
 
   /// Replay an interrupted local install before reading any active data.
-  static Future<void> prepareStartup() async {
-    final prefs = await SharedPreferences.getInstance();
+  static Future<void> prepareStartup({UnifiedWorkspace? workspace}) async {
+    final prefs = workspace?.prefs ?? await SharedPreferences.getInstance();
     final pending = await _secure.containsKey(key: 'unified_$_pending');
     final id =
         (await OracleAccountSessionStore.shared.read()).session?.accountId;
+    final target = id ?? guest;
     final previous = prefs.getString(ownerKey);
-    if (!pending && (id == null || previous == id)) return;
-    final workspace = UnifiedWorkspace(prefs, await LocalCourseLibrary.open());
-    await workspace.recover();
-    if (id != null) await workspace.switchTo(id);
+    if (!pending &&
+        (previous == target || (id == null && previous == null))) {
+      return;
+    }
+    final active =
+        workspace ?? UnifiedWorkspace(prefs, await LocalCourseLibrary.open());
+    await active.recover();
+    if (active.owner != target) await active.switchTo(target);
   }
 
   String? get owner => prefs.getString(ownerKey);

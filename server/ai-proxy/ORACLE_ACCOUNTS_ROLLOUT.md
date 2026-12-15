@@ -1,4 +1,4 @@
-# Oracle Accounts staging and production rollout
+# Oracle Accounts production rollout
 
 This runbook applies only to the dedicated Masari Oracle services. Do not
 run its commands against EduBridge databases or unrelated containers.
@@ -10,12 +10,9 @@ Production:
 - `masari-accounts-api`
 - `masari-postgres`
 
-Staging:
-- `masari-accounts-staging`
-- `masari-postgres-staging`
-
-Production and staging use separate PostgreSQL volumes and credentials.
-Never attach a staging service to the production database volume.
+The former PR #171 staging containers and database volume were removed on
+2026-12-15. No dedicated Masari staging service is maintained. Do not recreate
+or reference those retired resources in deployment commands.
 
 ## Read-only preflight
 
@@ -26,7 +23,6 @@ git status --short
 git rev-parse HEAD
 docker ps --filter name=masari --format 'table {{.Names}}\t{{.Status}}\t{{.Image}}'
 docker volume inspect ai-proxy_masari-ai-pgdata
-docker volume inspect masari-accounts-pr171_stage_pgdata
 docker compose -p ai-proxy -f compose.oracle.yaml \
   -f compose.oracle-postgres.yaml config --quiet
 ```
@@ -64,8 +60,9 @@ in the [Oracle deployment runbook](ORACLE_DEPLOYMENT.md#conversation-encryption-
 - Verify the key is exactly 32 bytes and readable by the Accounts container
   user without printing its contents.
 - Restore-test the independent protected recovery copy before deployment.
-- Keep staging and production encryption keys separate. Never mount the
-  production key into staging.
+- Do not create a replacement key until all original-key and recovery-copy
+  locations have been checked. If no original or recoverable copy exists,
+  stop for an explicit key-loss decision before provisioning a new key.
 - Do not deploy the conversation-enabled Accounts API until the key and its
   recovery copy are verified. A healthy `/health` response alone does not
   prove conversation encryption is configured correctly.
@@ -103,10 +100,10 @@ switch accounts and verify isolation; then restore history on a second device.
    workspace is restored.
 9. Verify AI conversations continue to use their separate encrypted store
    and are not duplicated inside the unified snapshot.
-10. Restore a staging database copy into a second isolated PostgreSQL instance
-    using the same staging key. Verify the unified snapshot round-trips,
-    ciphertext is not plaintext, a wrong key fails, and another account
-    cannot read it.
+10. Restore a disposable database copy into a second isolated PostgreSQL
+    instance using the exact protected recovery copy of the key for that
+    dataset. Verify the unified snapshot round-trips, ciphertext is not
+    plaintext, a wrong key fails, and another account cannot read it.
 
 ## Legacy backup compatibility
 
@@ -133,26 +130,29 @@ or `docker system prune` during deployment.
 For refresh-token rollout, follow the encrypted backup, isolated restore and
 compatibility checks in the [Oracle deployment runbook](ORACLE_DEPLOYMENT.md#session-rollout-and-backup-verification).
 
-## Unified snapshot staging gate
+## Unified snapshot release gate
 
-Build the reviewed Dockerfile and run the Accounts entry point in isolated
-staging first. Check the proxy allows the 4 MiB request envelope over TLS.
-Verify that MASARI_CONVERSATION_ENCRYPTION_KEY_FILE already points to a
-readable random 32-byte binary secret (existing host path
-`private/conversation_encryption_key`). Do not print, replace, rotate or
-regenerate it. Stop if missing. Keep an independently protected key recovery
-copy separate from the database. The application derives key version 1 with
-HKDF-SHA256, 32 zero salt bytes and UTF-8 info `masari/unified-backup/v1`.
-Each write uses a fresh 12-byte nonce, a 16-byte tag and JSON array AAD
-containing masari/unified, version 1, authenticated UUID and revision.
+No separate server-side staging deployment is maintained. Before any
+production rollout:
 
-Use only synthetic data and a separate staging key for testing. Start
-accounts_index.mjs to initialize the additive table. Check old document
-counts and chat reads before and after. Write a synthetic snapshot, dump
-the isolated database, restore into a second isolated database and mount
-the same staging key. Verify authenticated GET matches, wrong-key GET fails,
-other accounts cannot read it and account deletion erases it. Verify
-[Android acceptance](../../docs/UNIFIED_BACKUP.md) before approval.
-For rollback revert the staging API and app together, retaining both
-schemas and the original key. Legacy builds cannot read unified updates.
-Never infer production recoverability from a passing unit test.
+1. Re-verify that the original 32-byte conversation key exists and that its
+   independent protected recovery copy can be restored. Do not generate or
+   rotate a key as a shortcut.
+2. Confirm the production reverse proxy accepts the 4 MiB HTTPS request
+   envelope. Confirm the reviewed Accounts image contains the unified store
+   and that startup applies the additive table schema.
+3. Use synthetic data and a disposable encryption key in an isolated
+   PostgreSQL instance to test schema creation, AES-256-GCM round-trip,
+   wrong-key rejection, revision conflicts, account isolation and account
+   deletion. Restore a separate database copy using the matching protected
+   key for that dataset.
+4. After the backend rollout has separate explicit authorization, install a
+   pre-release APK on two physical Android devices and run the acceptance
+   steps in [the unified backup guide](../../docs/UNIFIED_BACKUP.md). Do not
+   publish the app until this acceptance is complete.
+
+The application derives key version 1 with HKDF-SHA256, 32 zero salt bytes
+and UTF-8 info `masari/unified-backup/v1`. Each write uses a fresh 12-byte
+nonce, a 16-byte tag and JSON array AAD containing masari/unified, version 1,
+the authenticated UUID and revision. Legacy builds cannot read unified
+updates. Never infer production recoverability from a passing unit test.

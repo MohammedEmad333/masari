@@ -144,24 +144,22 @@ original user-supplied passphrase and a compatible legacy build. The first
 unified sync can import supported legacy personal tasks/plans and current
 local calendar feeds; it does not migrate the old encrypted calendar blob.
 
-The historical two-device encrypted calendar restore recorded below refers
+The historical two-device encrypted calendar restore recorded above refers
 to the legacy passphrase-based archive only. It is not acceptance evidence
-for the new unified endpoint. Run the separate unified staging and physical
-Android acceptance checks in
-[the Accounts rollout guide](ORACLE_ACCOUNTS_ROLLOUT.md) before production
-approval.
+for the new unified endpoint. Complete the unified pre-release checks in
+[the Accounts rollout guide](ORACLE_ACCOUNTS_ROLLOUT.md) before authorizing
+a production rollout.
 
-## Staging topology
+## Retired staging environment
 
-Staging is isolated from production:
-
-- Accounts: `masari-accounts-staging`
-- PostgreSQL: `masari-postgres-staging`
-- Compose project: `masari-accounts-pr171`
-- PostgreSQL volume: `masari-accounts-pr171_stage_pgdata`
-- Accounts host binding: `127.0.0.1:8099 -> 8098`
-
-Never connect staging to the production volume or production credentials.
+The separate PR #171 staging environment was retired on 2026-12-15. The
+operator verified that its stopped Accounts/PostgreSQL containers and
+`masari-accounts-pr171_stage_pgdata` volume were removed, while the production
+containers and `masari-refresh-restore-check` retained their original
+identities and states. No dedicated Masari staging Compose stack or DNS
+record is maintained for PR #224. Do not expect or recreate the old staging
+containers or volume. Use disposable isolated PostgreSQL instances and
+synthetic data for database restore drills; do not connect them to production.
 
 ## Private runtime files
 
@@ -264,8 +262,9 @@ The recorded calendar-link restore was the legacy passphrase-based format;
 it does not validate the new unified backup endpoint. Database backups have
 been restored successfully in an isolated test.
 
-Unified backup remains a separate rollout gate: complete isolated staging,
-master-key recovery verification and physical two-device Android acceptance
-before authorizing its production deployment. This document records the
-verified historical deployment state; it does not execute commands or modify
-the live server.
+Unified backup remains a separate rollout gate: verify the original
+master-key recovery copy, complete an isolated PostgreSQL restore/rollback
+drill, and complete physical two-device Android acceptance with a pre-release
+APK after a separately authorized backend rollout. No dedicated staging
+service is maintained. This document records the verified historical
+deployment state; it does not execute commands or modify the live server.

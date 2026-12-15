@@ -71,7 +71,7 @@ calendar archive needs the original password and a compatible legacy build
 to recover links before migration. Later edits made by old clients do not
 automatically feed a migrated snapshot.
 
-## Two-device staging acceptance
+## Two-device pre-release acceptance
 
 1. Use disposable Google identities A and B and synthetic Moodle data.
    Start offline on device 1. Create a task, steps, group, reminders,
@@ -85,5 +85,8 @@ automatically feed a migrated snapshot.
 4. Sign out, switch to B and verify empty data, widgets and reminders.
    Return to A and open the original PDF on device 1. Simulate killed
    installs, background execution and expired sessions without Google UI.
-5. Verify legacy document digests in staging and perform the isolated
-   [restore drill](../server/ai-proxy/ORACLE_ACCOUNTS_ROLLOUT.md).
+5. Verify legacy document digests in a disposable PostgreSQL copy and perform
+   the isolated [restore drill](../server/ai-proxy/ORACLE_ACCOUNTS_ROLLOUT.md).
+   Complete physical-device acceptance with a pre-release APK only after the
+   backend rollout is separately authorized. No dedicated staging server is
+   maintained.

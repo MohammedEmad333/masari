@@ -34,8 +34,8 @@ document before using it to make a release or production decision.
 | [Google Play publishing](GOOGLE_PLAY_PUBLISHING.md) | Package identity, signing, Play workflow and upload checklist |
 | [Oracle account migration](ORACLE_ACCOUNT_SYSTEM_MIGRATION.md) | Firebase-free architecture, session migration, database restore and rollback |
 | [Oracle AI deployment](ORACLE_AI_PROXY_DEPLOYMENT.md) | Production discovery, deployment, verification and rollback runbook |
-| [Oracle rollout](../server/ai-proxy/ORACLE_ACCOUNTS_ROLLOUT.md) | Staging/production rollout checklist |
-| [Oracle topology](../server/ai-proxy/ORACLE_DEPLOYMENT.md) | Recorded production/staging topology and operational safety |
+| [Oracle rollout](../server/ai-proxy/ORACLE_ACCOUNTS_ROLLOUT.md) | Production rollout and unified backup release gates |
+| [Oracle topology](../server/ai-proxy/ORACLE_DEPLOYMENT.md) | Recorded production topology, retired staging history and operational safety |
 | [Oracle-only AI migration](../server/ai-proxy/ORACLE_ONLY_MIGRATION.md) | AI authentication and PostgreSQL quota request flow |
 | [AI proxy README](../server/ai-proxy/README.md) | Server runtime, privacy and test instructions |
 

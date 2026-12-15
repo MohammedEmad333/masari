@@ -1,0 +1,153 @@
+name: Unified backup staging APK (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      accounts_api_url:
+        description: HTTPS URL of the isolated PR #224 staging Accounts API
+        required: true
+        type: string
+        default: https://masari-staging-accounts.edubridge.win
+      ai_proxy_url:
+        description: Optional HTTPS staging AI endpoint ending in /v1/assistant/ask; leave blank to disable AI generation
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: masari-unified-staging-apk
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build signed, non-release staging APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout selected branch
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Validate staging endpoints
+        env:
+          ACCOUNTS_API_URL: \${{ inputs.accounts_api_url }}
+          AI_PROXY_URL: \${{ inputs.ai_proxy_url }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          from urllib.parse import urlsplit
+
+          accounts = urlsplit(os.environ["ACCOUNTS_API_URL"])
+          if (accounts.scheme != "https" or not accounts.hostname or
+              accounts.username or accounts.password or accounts.query or
+              accounts.fragment or accounts.path not in ("", "/") or
+              accounts.hostname == "masari-accounts.edubridge.win"):
+              raise SystemExit("Use a dedicated HTTPS staging Accounts hostname, not production.")
+
+          ai = os.environ.get("AI_PROXY_URL", "").strip()
+          if ai:
+              parsed = urlsplit(ai)
+              if (parsed.scheme != "https" or not parsed.hostname or
+                  parsed.username or parsed.password or parsed.query or
+                  parsed.fragment or parsed.path != "/v1/assistant/ask" or
+                  parsed.hostname == "ai.edubridge.win"):
+                  raise SystemExit("AI URL must be a dedicated HTTPS staging endpoint.")
+          PY
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.6'
+          channel: stable
+          cache: true
+
+      - name: Install dependencies and verify source
+        run: |
+          flutter pub get
+          dart format --output=none --set-exit-if-changed lib test
+          flutter analyze
+          flutter test
+
+      - name: Prepare official signing certificate for device-compatible QA
+        shell: bash
+        env:
+          PLAY_UPLOAD_KEYSTORE_BASE64: \${{ secrets.PLAY_UPLOAD_KEYSTORE_BASE64 }}
+          PLAY_STORE_PASSWORD: \${{ secrets.PLAY_STORE_PASSWORD }}
+          PLAY_KEY_ALIAS: \${{ secrets.PLAY_KEY_ALIAS }}
+          PLAY_KEY_PASSWORD: \${{ secrets.PLAY_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in PLAY_UPLOAD_KEYSTORE_BASE64 PLAY_STORE_PASSWORD PLAY_KEY_ALIAS PLAY_KEY_PASSWORD; do
+            if [[ -z "\${!name}" ]]; then
+              echo "::error::Missing signing secret: $name"
+              exit 1
+            fi
+          done
+          umask 077
+          printf '%s' "$PLAY_UPLOAD_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/masari-upload.jks"
+          test -s "$RUNNER_TEMP/masari-upload.jks"
+          SIGNER_SHA256="$(keytool -list -keystore "$RUNNER_TEMP/masari-upload.jks" -storepass "$PLAY_STORE_PASSWORD" -alias "$PLAY_KEY_ALIAS" -v | sed -n 's/^[[:space:]]*SHA256: //p' | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          test "$SIGNER_SHA256" = "bff786abee97d6a467103b95fed08ce536a683edc362d9f3a712ab77932230d4"
+
+      - name: Build staging APK without changing app version
+        shell: bash
+        env:
+          PLAY_STORE_BUILD: 'true'
+          PLAY_KEYSTORE_PATH: \${{ runner.temp }}/masari-upload.jks
+          PLAY_STORE_PASSWORD: \${{ secrets.PLAY_STORE_PASSWORD }}
+          PLAY_KEY_ALIAS: \${{ secrets.PLAY_KEY_ALIAS }}
+          PLAY_KEY_PASSWORD: \${{ secrets.PLAY_KEY_PASSWORD }}
+          ACCOUNTS_API_URL: \${{ inputs.accounts_api_url }}
+          AI_PROXY_URL: \${{ inputs.ai_proxy_url }}
+        run: |
+          set -euo pipefail
+          ARGS=(--dart-define="MASARI_ACCOUNTS_API_URL=$ACCOUNTS_API_URL")
+          if [[ -n "$AI_PROXY_URL" ]]; then
+            ARGS+=(--dart-define="MASARI_AI_PROXY_URL=$AI_PROXY_URL")
+          fi
+          flutter build apk --release "\${ARGS[@]}"
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          test -s "$APK"
+          TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          "$TOOLS/apksigner" verify "$APK"
+          "$TOOLS/aapt" dump badging "$APK" | grep -F "package: name='com.mohammedemad333.masari'"
+
+      - name: Prepare staging artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-release.apk dist/masari-unified-staging.apk
+          (cd dist && sha256sum masari-unified-staging.apk > masari-unified-staging.apk.sha256)
+          cat > dist/README.txt <<'EOF'
+          Masari Unified Backup staging APK.
+          This is a QA artifact only, not an official release.
+          It keeps the existing application ID and signing certificate so it can
+          update a GitHub-release installation without changing its app data.
+          It points to the selected staging Accounts API. Reinstall the official
+          APK after testing to return to production. Do not use with production
+          accounts or real Moodle credentials.
+          EOF
+
+      - name: Upload staging APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: masari-unified-staging-apk
+          path: |
+            dist/masari-unified-staging.apk
+            dist/masari-unified-staging.apk.sha256
+            dist/README.txt
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0

@@ -50,12 +50,17 @@ assertion was updated to require version 2.4.5 and build number 30.
 
 On candidate source commit
 `3550ee03ed456d768eb42da5df94135f4bee0124`, formatting, analysis and the
-Flutter test suite passed. The Android APK smoke build is still running; the
-temporary-key AAB smoke build has not started yet. AI Proxy verification,
-PostgreSQL integration, Compose validation and container smoke build passed.
-The candidate cannot advance until both Android smoke builds finish
-successfully. The earlier implementation-head run is not a substitute for
-final-head verification.
+Flutter test suite passed. Its Android APK smoke-build step was cancelled
+after a later documentation-only push superseded that PR head; this was a
+workflow cancellation, not a reported build failure. The temporary-key AAB
+smoke step did not run. AI Proxy verification, PostgreSQL integration,
+Compose validation and container smoke build passed on that source commit.
+
+The QA-documentation follow-up then triggered another PR-head workflow.
+Use the latest checks displayed on [PR #224](https://github.com/MohammedEmad333/masari/pull/224)
+for the current candidate. This QA record is not a release sign-off: the
+final PR head must pass Flutter CI, including APK and temporary-key AAB smoke
+builds, and AI Proxy CI before the candidate can advance.
 
 ## Physical-device acceptance — pending
 

@@ -43,10 +43,19 @@ passed:
 - [Masari AI Proxy CI](https://github.com/MohammedEmad333/masari/actions/runs/49599792604):
   verification and PostgreSQL integration passed.
 
-The release-preparation commit changes the Flutter version metadata and
-release documentation only. Its own exact-head CI must pass before the
-candidate can advance. Do not treat the earlier implementation-head run as
-a substitute for final-head verification.
+The version-preparation commit changed Flutter version metadata and
+release documentation. Its first CI run exposed a stale assertion in
+`test/release_signing_config_test.dart` that still expected 2.4.4. The
+assertion was updated to require version 2.4.5 and build number 30.
+
+On candidate source commit
+`3550ee03ed456d768eb42da5df94135f4bee0124`, formatting, analysis and the
+Flutter test suite passed. The Android APK smoke build is still running; the
+temporary-key AAB smoke build has not started yet. AI Proxy verification,
+PostgreSQL integration, Compose validation and container smoke build passed.
+The candidate cannot advance until both Android smoke builds finish
+successfully. The earlier implementation-head run is not a substitute for
+final-head verification.
 
 ## Physical-device acceptance — pending
 

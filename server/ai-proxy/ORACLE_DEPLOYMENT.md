@@ -51,11 +51,14 @@ The operator reported successful deployment of Accounts API image
   original Compose definition were retained.
 
 On 2026-12-09 UTC, the operator reported successful synchronization of
-the canonical `compose.yaml` with the running Accounts candidate. The
+the canonical Accounts Compose template with the running candidate. The
 original Compose definition was retained separately. No containers were
-recreated, and all three services were reported healthy. Before future
-Compose operations, re-verify the canonical configuration, running image
-and rollback artifacts. Keep the additive database schema.
+recreated, and all three services were reported healthy. On 2026-12-15 the
+operator identified the active Accounts project file as
+`/home/ubuntu/masari-accounts-production/compose.refresh-candidate.yaml`.
+That exact file and its mounts must be re-verified before future operations;
+do not assume the canonical template is the live Compose configuration.
+Keep the additive database schema.
 
 The operator subsequently reported successful real-device Google sign-in,
 offline use, AI access and logout on the signed 2.4.4+29 candidate.

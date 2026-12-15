@@ -38,7 +38,7 @@ This is server-side encryption at rest. It provides no end-to-end secrecy
 from the server. Losing the master jeopardizes both datasets. A compromised
 master exposes both. Large snapshots increase memory, transfer and secure
 storage costs. Keep this decision Proposed until physical Android acceptance,
-staging restore, rollback and concurrency tests pass.
+isolated PostgreSQL restore/rollback and concurrency tests pass.
 
 ## References
 

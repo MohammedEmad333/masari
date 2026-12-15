@@ -499,7 +499,8 @@ class CalendarRepository {
 
   Future<void> clearCachedCalendarData() async {
     final prefs = await SharedPreferences.getInstance();
-    final changed = prefs.containsKey(_cacheKey) ||
+    final changed =
+        prefs.containsKey(_cacheKey) ||
         prefs.containsKey(_completedIdsKey) ||
         prefs.containsKey(_taskOffsetsKey);
     await prefs.remove(_cacheKey);

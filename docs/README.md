@@ -41,11 +41,15 @@ document before using it to make a release or production decision.
 
 ## Current release QA
 
-- [v2.4.4 QA record](release-qa-v2.4.4.md): signed Android candidate,
-  CI, owner-reported device checks and production session evidence.
-  Official publication remains a separate approval and verification step.
+- [v2.4.5 QA record](release-qa-v2.4.5.md): candidate build 30, unified cloud
+  backup/sync scope, exact-commit CI evidence and outstanding release gates.
+  Not yet approved or published.
 
 ## Historical QA records
+
+- [v2.4.4 QA record](release-qa-v2.4.4.md): signed Android candidate,
+  CI, owner-reported device checks and production session evidence.
+  Retained for traceability; it is not evidence for v2.4.5.
 
 These records describe specific older release candidates. They are retained
 for traceability and are **not** current release gates:

@@ -15,11 +15,13 @@
 | `main` commit | `5419e6c83b7964755e650245b5fb8847b060a1fe` |
 | `main` protection | Enabled |
 | Feature branch | `feat/unified-account-cloud-sync` |
-| Feature branch head | `c9317564b17d931945cec15c90e4d185fdfa2c2e` |
+| Latest branch head before this documentation refresh | `f5bfa424fed57063ba4865515aa3948983fdee26` |
+| Latest code-bearing/tested head | `c9317564b17d931945cec15c90e4d185fdfa2c2e` |
+| Handoff file initial commit | `f5bfa424fed57063ba4865515aa3948983fdee26` |
 | PR | [#224 — Unified Account Cloud Backup & Sync](https://github.com/MohammedEmad333/masari/pull/224) |
 | PR status | Open, Draft, mergeable; not merged |
 | PR base | `main` at `5419e6c83b7964755e650245b5fb8847b060a1fe` |
-| PR changed files | 45 |
+| PR changed files | 46 (after adding the handoff) |
 | Latest published release | [v2.4.4](https://github.com/MohammedEmad333/masari/releases/tag/v2.4.4) |
 
 PR #196 remains open/draft. The last filename comparison found **zero overlapping changed paths** between PR #196 and PR #224. Do not merge PR #196 wholesale without separately reviewing the Moodle and `home_shell.dart` changes.
@@ -120,7 +122,7 @@ A new production master key was generated on the server:
 
 The Base64 value and actual key bytes are deliberately not recorded here. Never ask the user to paste them into chat, GitHub, shell history, or logs.
 
-The key has **not** been mounted into the Accounts container, and the container has not been restarted or recreated since key creation. Do not regenerate, replace or rotate this key. The intended container path and environment variable are:
+The key has **not** been mounted into the Accounts container, and the container has not been restarted or recreated since key creation. The latest handoff/QA documentation commits do not change application code; the most recent code-bearing and CI-tested head remains `c9317564b17d931945cec15c90e4d185fdfa2c2e`. Do not regenerate, replace or rotate this key. The intended container path and environment variable are:
 
 - Read-only mount target: `/run/secrets/conversation_encryption_key`
 - Environment: `MASARI_CONVERSATION_ENCRYPTION_KEY_FILE=/run/secrets/conversation_encryption_key`

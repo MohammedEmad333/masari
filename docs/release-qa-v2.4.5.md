@@ -87,21 +87,44 @@ from source inspection alone.
    endpoints and that the protected legacy calendar archive is not modified
    by unified sync.
 
-## Server recovery and rollout gates — pending
+## Server recovery and rollout gates — partially complete
 
-- Verify the original 32-byte conversation encryption key and restore-test
-  its independent protected recovery copy. Do not generate, replace or rotate
-  the key as a shortcut.
-- Complete an isolated PostgreSQL backup/restore and rollback drill using
-  synthetic data and the matching protected test key. Verify encrypted
-  round-trip, wrong-key rejection, account isolation, revision conflicts and
-  account deletion.
-- The former dedicated PR #171 staging containers and volume were retired.
+- The previously expected/original conversation key was not found in the
+  inspected source/production locations or Restic filename searches. Before
+  deployment, the production database inspection found no conversation
+  tables, so no existing deployed conversation records were identified.
+- A new random 32-byte production master key was created at the source
+  private path with owner `1001:1001` and mode `0400`. Its Base64 recovery
+  value is stored in the Bitwarden Secure Note
+  `Masari Production Encryption Key`. A hidden-prompt restore test compared
+  the recovered bytes with the server key and passed byte-for-byte. Never put
+  the key or Base64 value in this document, GitHub, chat or logs.
+- A fresh production PostgreSQL backup completed successfully on
+  2026-12-17. Restic snapshot:
+  `faf4c19f974c3c2ac40c47bb967ccb86e42401c467161a7b0cabba9d1e485b8a`,
+  tagged `masari-production-postgres`; the backup script verified the dump
+  using `pg_restore --file=/dev/null`.
+- Read-only schema inspection found the existing session/account/document
+  tables and confirmed `ai_sessions.family_id` and
+  `masari_account_documents.revision` already exist. Exactly three tables
+  remain missing: `masari_ai_conversations`,
+  `masari_ai_conversation_messages`, and
+  `masari_account_unified_backups`.
+- The owner authorized adding those three tables and their required indexes
+  after the verified backup. The DDL has **not** yet been applied.
+- The live Accounts Compose file is
+  `/home/ubuntu/masari-accounts-production/compose.refresh-candidate.yaml`.
+  The running Accounts container still uses the old image and only mounts
+  the PostgreSQL password. The new master key is not mounted and the
+  Accounts container has not been recreated.
+- The owner authorized the Accounts API production update and read-only key
+  mount, but no production deployment or schema change has occurred yet.
+- The former dedicated PR #171 staging containers and volume were removed.
   Use disposable isolated PostgreSQL instances for restore drills; do not
-  attach them to production.
-- Inspect the actual production Accounts Compose file and mounts before any
-  deployment. Production service changes require separate explicit
-  authorization.
+  recreate a staging service or attach test data to production.
+- Still pending: isolated PostgreSQL restore/rollback drill, exact additive
+  DDL application and verification, Accounts image build/deployment, and
+  physical two-device Android acceptance.
 
 ## Distribution gates — pending
 

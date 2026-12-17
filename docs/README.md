@@ -36,6 +36,7 @@ document before using it to make a release or production decision.
 | [Oracle AI deployment](ORACLE_AI_PROXY_DEPLOYMENT.md) | Production discovery, deployment, verification and rollback runbook |
 | [Oracle rollout](../server/ai-proxy/ORACLE_ACCOUNTS_ROLLOUT.md) | Production rollout and unified backup release gates |
 | [Oracle topology](../server/ai-proxy/ORACLE_DEPLOYMENT.md) | Recorded production topology, retired staging history and operational safety |
+| [Production rollout handoff](HANDOFF_UNIFIED_BACKUP_PRODUCTION.md) | Verified PR, encryption-key recovery, PostgreSQL backup and next guarded production steps |
 | [Oracle-only AI migration](../server/ai-proxy/ORACLE_ONLY_MIGRATION.md) | AI authentication and PostgreSQL quota request flow |
 | [AI proxy README](../server/ai-proxy/README.md) | Server runtime, privacy and test instructions |
 

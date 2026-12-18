@@ -1,6 +1,6 @@
 # Masari Unified Backup & Production Rollout Handoff
 
-- **Updated:** 2026-12-17
+- **Updated:** 2026-12-18
 - **Purpose:** Resume PR #224 review, production Accounts API rollout, encryption-key recovery, and Masari 2.4.5 release preparation without repeating completed work.
 - **Repository:** [MohammedEmad333/masari](https://github.com/MohammedEmad333/masari)
 - **GitHub account:** `MohammedEmad333`
@@ -15,9 +15,10 @@
 | `main` commit | `5419e6c83b7964755e650245b5fb8847b060a1fe` |
 | `main` protection | Enabled |
 | Feature branch | `feat/unified-account-cloud-sync` |
-| Latest branch head before this documentation refresh | `f5bfa424fed57063ba4865515aa3948983fdee26` |
-| Latest code-bearing/tested head | `c9317564b17d931945cec15c90e4d185fdfa2c2e` |
-| Handoff file initial commit | `f5bfa424fed57063ba4865515aa3948983fdee26` |
+| Latest PR head | `07655fed098cfb0ba5b17e9b7461472344367f74` |
+| Latest code-bearing/tested head before handoff-only refresh | `c9317564b17d931945cec15c90e4d185fdfa2c2e` |
+| Handoff initial commit | `f5bfa424fed57063ba4865515aa3948983fdee26` |
+| Latest CI verification commit | `07655fed098cfb0ba5b17e9b7461472344367f74` |
 | PR | [#224 — Unified Account Cloud Backup & Sync](https://github.com/MohammedEmad333/masari/pull/224) |
 | PR status | Open, Draft, mergeable; not merged |
 | PR base | `main` at `5419e6c83b7964755e650245b5fb8847b060a1fe` |
@@ -28,10 +29,13 @@ PR #196 remains open/draft. The last filename comparison found **zero overlappin
 
 ### CI on the exact PR head
 
-The following workflows were verified successful on `c9317564b17d931945cec15c90e4d185fdfa2c2e`:
+The following workflows were verified successful on the latest PR head
+`07655fed098cfb0ba5b17e9b7461472344367f74`:
 
-- [Flutter CI — run 49604792333](https://github.com/MohammedEmad333/masari/actions/runs/49604792333): formatting, analysis, 239 Flutter tests, Android APK smoke build, and temporary-key Google Play AAB smoke build.
-- [Masari AI Proxy CI — run 49604792243](https://github.com/MohammedEmad333/masari/actions/runs/49604792243): JavaScript checks, PostgreSQL integration, Docker Compose validation and container image smoke build.
+- [Flutter CI — run 50102226987](https://github.com/MohammedEmad333/masari/actions/runs/50102226987): formatting, analysis, Flutter tests, Android APK smoke build and temporary-key Google Play AAB smoke build.
+- [Masari AI Proxy CI — run 50102226897](https://github.com/MohammedEmad333/masari/actions/runs/50102226897): JavaScript checks, PostgreSQL integration, Docker Compose validation and container image smoke build.
+
+The latest PR head is documentation-only relative to the already tested code-bearing head. CI was rerun successfully on the documentation-updated head as well.
 
 These are CI smoke builds, not downloadable production-signed release artifacts and not physical-device acceptance.
 
@@ -88,16 +92,23 @@ The old staging containers `masari-accounts-staging` and `masari-postgres-stagin
 ### Actual Accounts production Compose and image
 
 - Compose project: `masari-accounts-production`
-- Actual Compose file: `/home/ubuntu/masari-accounts-production/compose.refresh-candidate.yaml`
-- Compose file metadata last inspected: owner `1001:1001`, mode `600`
-- Container: `masari-accounts-api`
-- Image: `masari-accounts:refresh-cd3abe7238f9`
-- Image creation time: `2026-12-06T22:24:44Z`
-- Existing mount: `/home/ubuntu/masari-ai-source/server/ai-proxy/private/postgres_client_password` -> `/run/secrets/postgres_client_password`, read-only.
-- Existing environment: `MASARI_POSTGRES_PASSWORD_FILE`.
-- The running container did **not** have the conversation-key mount or `MASARI_CONVERSATION_ENCRYPTION_KEY_FILE`.
+- Original live Compose file retained unchanged: `/home/ubuntu/masari-accounts-production/compose.refresh-candidate.yaml`.
+- Original Compose rollback copy: `/home/ubuntu/masari-accounts-production/compose.refresh-candidate.yaml.before-pr224-20261217` (operator verified byte-for-byte with `cmp`).
+- Active candidate Compose file used for the updated Accounts container: `/home/ubuntu/masari-accounts-production/compose.pr224-07655fed.yaml`.
+- Candidate Compose validation passed using the actual Google OAuth client ID copied transiently from the old container; no OAuth value was written to disk or chat.
+- Container: `masari-accounts-api`.
+- New image: `masari-accounts:pr224-07655fed`.
+- New image ID: `sha256:428a5dd3d8286f211c9cc6e6b0826dc92d73bbc3317dddf263fffa1bceab861c`.
+- New image was built from isolated Git worktree `/home/ubuntu/masari-pr224-build` at PR commit `07655fed098cfb0ba5b17e9b7461472344367f74`; source checkout local modifications were preserved.
+- Old rollback image remains available: `masari-accounts:refresh-cd3abe7238f9`, image ID `sha256:790aa246dad8335adaffd579fbb56ffe3a0e3b81eb24491b9b44b6d644797cb6`.
+- Mounts on new container: conversation key -> `/run/secrets/conversation_encryption_key`, read-only; PostgreSQL password -> `/run/secrets/postgres_client_password`, read-only.
+- Environment includes `MASARI_CONVERSATION_ENCRYPTION_KEY_FILE=/run/secrets/conversation_encryption_key` and existing Google OAuth client ID.
+- Latest operator verification: Accounts API running/healthy, image `pr224-07655fed`, restart count 0; logs show `Masari Oracle accounts listening on 0.0.0.0:8098`.
+- PostgreSQL and AI Proxy remained running/healthy with restart count 0. Neither was restarted.
+- HTTP smoke checks: `GET /health` -> 200; unauthenticated `GET /v1/backups/unified` -> 401; unauthenticated `GET /v1/assistant/conversations` -> 401.
+- The temporary secret-readability test passed for both mounted secrets under UID 1001, with the key verified as exactly 32 bytes.
 
-Do not assume the canonical Compose template in GitHub is the live file. Inspect and preserve the actual `compose.refresh-candidate.yaml` before editing it.
+The active Compose file is now the PR #224 candidate file. Do not edit the old file or canonical template assuming they are active. Keep both rollback artifacts intact.
 
 ### Source checkout caution
 
@@ -122,7 +133,10 @@ A new production master key was generated on the server:
 
 The Base64 value and actual key bytes are deliberately not recorded here. Never ask the user to paste them into chat, GitHub, shell history, or logs.
 
-The key has **not** been mounted into the Accounts container, and the container has not been restarted or recreated since key creation. The latest handoff/QA documentation commits do not change application code; the most recent code-bearing and CI-tested head remains `c9317564b17d931945cec15c90e4d185fdfa2c2e`. Do not regenerate, replace or rotate this key. The intended container path and environment variable are:
+The key is now mounted into the updated Accounts container read-only at
+`/run/secrets/conversation_encryption_key`, and the application reads it
+through `MASARI_CONVERSATION_ENCRYPTION_KEY_FILE`. The container startup and
+health checks passed. Do not regenerate, replace or rotate this key.
 
 - Read-only mount target: `/run/secrets/conversation_encryption_key`
 - Environment: `MASARI_CONVERSATION_ENCRYPTION_KEY_FILE=/run/secrets/conversation_encryption_key`
@@ -148,17 +162,33 @@ The following columns were confirmed present:
 - `ai_sessions.family_id uuid`
 - `masari_account_documents.revision bigint`
 
-### Exactly three required tables were missing
+### Schema migration — completed
+
+The three tables were added after the verified Restic backup:
 
 - `masari_ai_conversations`
 - `masari_ai_conversation_messages`
 - `masari_account_unified_backups`
 
-The reviewed PR source defines the conversation tables and their ordering indexes in `CONVERSATION_SCHEMA`, and the unified snapshot table in `UNIFIED_SCHEMA`.
+Both conversation ordering indexes were verified present:
 
-The owner explicitly authorized adding these missing tables and their required indexes **after taking and verifying a fresh PostgreSQL backup**. No schema changes have been executed yet.
+- `masari_ai_conversations_order_idx`
+- `masari_ai_conversation_messages_order_idx`
 
-The Accounts API startup (`accounts_index.mjs`) applies the schema constants for sessions, device sessions, pairing, Google OIDC, rate limits, account data, conversations and unified backups. Before deploying, inspect the exact DDL and confirm it will only add the approved missing tables/indexes; the existing `family_id` and `revision` columns are already present. Avoid unrelated migrations or destructive operations.
+The Accounts API subsequently started successfully using these tables. Existing `ai_sessions.family_id` and `masari_account_documents.revision` columns were already present and were not altered.
+
+Last observed row counts after the schema change:
+
+| Table | Rows |
+| --- | ---: |
+| `ai_accounts` | 2 |
+| `ai_sessions` | 1 |
+| `masari_account_documents` | 2 |
+| `masari_session_families` | 3 |
+
+An earlier pre-migration observation showed zero `ai_sessions`; a later observation showed one. The additive DDL does not touch `ai_sessions`; do not infer that the migration created this session. Recheck only if the owner reports an unexpected session.
+
+The initial long SQL command returned an error after its `COMMIT` because shell `echo` commands were accidentally included in the SQL heredoc. Follow-up read-only queries confirmed that all three tables and both indexes exist. Do not rerun the CREATE TABLE migration.
 
 ## 7. Fresh production backup — completed and verified
 
@@ -175,7 +205,7 @@ Reported result:
 - Backup script completed its archive validation with `pg_restore --file=/dev/null`.
 - Final output: `PASS: Backup snapshot verified`.
 
-This is a PostgreSQL database backup, not a backup of the master key. The key recovery copy is held separately in Bitwarden. Do not run Restic `forget`, `prune`, or destructive restore commands.
+This is a PostgreSQL database backup, not a backup of the master key. The key recovery copy is held separately in Bitwarden. A later read-only `restic dump` of this exact snapshot piped to `pg_restore --file=/dev/null` passed archive-integrity validation. Do not run Restic `forget`, `prune`, or destructive restore commands.
 
 ## 8. Explicit approvals and boundaries
 
@@ -201,18 +231,15 @@ Keep PR #224 as Draft until the outstanding release and operational gates are sa
 
 ## 9. Exact next steps
 
-1. Re-verify the active production Compose file, container image, mounts, source checkout Git status and current PostgreSQL health. Preserve the source checkout's historical local modifications.
-2. Reconfirm the latest verified Restic snapshot exists and its dump remains listable. Do not restore over production.
-3. Review the exact DDL from PR #224 (`CONVERSATION_SCHEMA` and `UNIFIED_SCHEMA`) and prepare a minimal, additive SQL migration for only the three missing tables and required indexes. Apply only after verifying the backup and checking that no concurrent schema change has occurred.
-4. Verify the three tables and indexes exist, and confirm all existing account/session/document row counts and key table definitions remain unchanged.
-5. Build a uniquely tagged Accounts image from the exact PR #224 head `c9317564b17d931945cec15c90e4d185fdfa2c2e` (or a newer verified PR head if it changes). Do not build from an unverified/stale local checkout.
-6. Prepare a minimal diff to the actual production Compose file: change the Accounts image to the new commit-specific image, add `MASARI_CONVERSATION_ENCRYPTION_KEY_FILE`, and mount the existing 32-byte key read-only at `/run/secrets/conversation_encryption_key`. Preserve the existing PostgreSQL password mount, host port, network, resource limits, health check and all unrelated settings.
-7. Validate the fully rendered Compose configuration and inspect the new image contents before recreating **only** `masari-accounts-api`. Keep the previous image tag and original Compose file available for rollback.
-8. After explicit rollout confirmation, recreate only the Accounts API. Do not restart PostgreSQL or AI Proxy. Verify health, mounts, logs (without secrets), schema and endpoint behavior.
-9. Run synthetic account tests for Google sign-in, conversation create/append/rename/delete, unified backup GET/PUT/DELETE, revision conflicts, account isolation, offline retry and tombstone behavior. Do not use real private Moodle URLs or expose credentials in logs.
-10. Complete physical two-device Android acceptance. Verify restore after sign-in, offline merge, account switch, deletion propagation, reminders, legacy backup compatibility and independent AI conversation history.
-11. Update `docs/release-qa-v2.4.5.md` with actual production/key recovery and test evidence. Keep ADR 0005 Proposed until physical-device and restore/rollback acceptance is complete.
-12. Only after the owner explicitly approves merge, merge PR #224. Automatic GitHub APK publication is intentionally enabled. Verify the exact main commit, published APK, checksum and release page. Dispatch the Google Play AAB workflow separately only after approval; it does not upload to Play Console automatically.
+1. Build a physical-device QA APK from the current PR branch using the manual workflow `.github/workflows/google-oracle-test-apk.yml` on branch `feat/unified-account-cloud-sync`. This workflow signs with the configured upload certificate, verifies its fingerprint, and uploads artifact `masari-oracle-accounts-ai-test-apk` for 14 days. It is a test artifact, not a GitHub release or Play upload.
+2. Install the test APK on a clean/spare Android device. Do not uninstall or overwrite an existing Play-installed app: the upload certificate may differ from the Play app-signing certificate. Use an already-enrolled Google account; do not share Google tokens or passwords.
+3. Test explicit Google sign-in, initial automatic sync, account profile and conversation create/list/append/rename/delete using synthetic content. Verify the unified snapshot appears for that account without exposing plaintext or ciphertext in logs.
+4. Use a second physical device with the same enrolled Google account to verify clean-install restore. Then test independent offline edits, reconnect/409 merge, deletion tombstones, account A/B isolation, reminders, Arabic/English preferences, Moodle credential restore with a test endpoint, and legacy backup compatibility.
+5. Run database-side read-only checks for the test account's row counts and verify that conversation message ciphertext is not plaintext. Do not inspect or print real user content.
+6. Complete an isolated PostgreSQL restore/rollback drill using synthetic data and a disposable test key. Never restore over production.
+7. Update `docs/release-qa-v2.4.5.md` with the actual device and restore results. Keep ADR 0005 Proposed until physical-device and restore/rollback acceptance is complete.
+8. Keep PR #224 open/draft until the owner explicitly approves merge. Automatic GitHub APK publishing is intentionally enabled and merging to `main` after green CI may publish the official signed APK. Verify the exact main commit, APK checksum and release page.
+9. Dispatch the Google Play AAB workflow separately only after approval; it does not upload to Play Console automatically.
 
 ## 10. Important links
 
@@ -226,4 +253,4 @@ Keep PR #224 as Draft until the outstanding release and operational gates are sa
 
 ## 11. Ready-to-use next-conversation prompt
 
-Continue the Masari production rollout from `docs/HANDOFF_UNIFIED_BACKUP_PRODUCTION.md` in the `MohammedEmad333/masari` repository. Use only the connected GitHub account `MohammedEmad333`. PR #224 is still open/draft and not merged. The owner authorized the three missing PostgreSQL tables/indexes after a verified backup, and authorized the Accounts API update with the new read-only-mounted key. The 2026-12-17 Restic PostgreSQL backup snapshot is `faf4c19f974c3c2ac40c47bb967ccb86e42401c467161a7b0cabba9d1e485b8a`. The new 32-byte key exists at the source private path, is stored in Bitwarden and passed a byte-for-byte recovery test; never request or expose its value. Start by re-verifying the live Compose file and source checkout status, then review the minimal additive DDL and proceed one guarded step at a time. Do not merge PR #224 or publish a release without separate explicit approval.
+Continue the Masari release/device acceptance from `docs/HANDOFF_UNIFIED_BACKUP_PRODUCTION.md` in `MohammedEmad333/masari`, using only GitHub account `MohammedEmad333`. PR #224 remains Open/Draft and is not merged. Production Accounts API now runs image `masari-accounts:pr224-07655fed`, healthy with zero restarts, with the 32-byte master key mounted read-only. PostgreSQL and AI Proxy remain healthy and were not restarted. The three conversation/unified tables and two indexes exist. The 2026-12-17 Restic backup snapshot is `faf4c19f974c3c2ac40c47bb967ccb86e42401c467161a7b0cabba9d1e485b8a`; its archive integrity was verified. The new key is in Bitwarden and passed a byte-for-byte restore test; never request or expose its value. API health returned 200 and unauthenticated unified/conversation endpoints returned 401. Next, dispatch `.github/workflows/google-oracle-test-apk.yml` manually on branch `feat/unified-account-cloud-sync`, install its test APK on a clean device, then perform two-device acceptance. Do not merge PR #224 or publish a release without separate explicit approval.

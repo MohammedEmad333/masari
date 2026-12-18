@@ -87,7 +87,7 @@ from source inspection alone.
    endpoints and that the protected legacy calendar archive is not modified
    by unified sync.
 
-## Server recovery and rollout gates — partially complete
+## Server recovery and rollout gates — backend deployed; device acceptance pending
 
 - The previously expected/original conversation key was not found in the
   inspected source/production locations or Restic filename searches. Before
@@ -122,9 +122,26 @@ from source inspection alone.
 - The former dedicated PR #171 staging containers and volume were removed.
   Use disposable isolated PostgreSQL instances for restore drills; do not
   recreate a staging service or attach test data to production.
-- Still pending: isolated PostgreSQL restore/rollback drill, exact additive
-  DDL application and verification, Accounts image build/deployment, and
-  physical two-device Android acceptance.
+- Production Accounts API update completed on 2026-12-17/18: image
+  `masari-accounts:pr224-07655fed` from PR #224 commit
+  `07655fed098cfb0ba5b17e9b7461472344367f74` is running healthy with zero
+  restarts. The 32-byte master key and PostgreSQL password are mounted
+  read-only. PostgreSQL and AI Proxy remained healthy with zero restarts.
+- The three approved tables and two conversation indexes are present.
+  Accounts API startup completed and logged
+  `Masari Oracle accounts listening on 0.0.0.0:8098`.
+- HTTP smoke checks passed: health 200; unauthenticated unified backup and
+  conversation collection requests both returned 401.
+- The original production Compose file remains unchanged. A byte-for-byte
+  backup exists at
+  `/home/ubuntu/masari-accounts-production/compose.refresh-candidate.yaml.before-pr224-20261217`.
+  The active candidate Compose file is
+  `/home/ubuntu/masari-accounts-production/compose.pr224-07655fed.yaml`.
+  The old image `masari-accounts:refresh-cd3abe7238f9` is retained for
+  rollback.
+- Still pending: physical two-device acceptance and an isolated PostgreSQL
+  restore/rollback drill using synthetic data and a disposable test key.
+  Do not restore over production.
 
 ## Distribution gates — pending
 

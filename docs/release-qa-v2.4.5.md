@@ -104,21 +104,12 @@ from source inspection alone.
   `faf4c19f974c3c2ac40c47bb967ccb86e42401c467161a7b0cabba9d1e485b8a`,
   tagged `masari-production-postgres`; the backup script verified the dump
   using `pg_restore --file=/dev/null`.
-- Read-only schema inspection found the existing session/account/document
-  tables and confirmed `ai_sessions.family_id` and
-  `masari_account_documents.revision` already exist. Exactly three tables
-  remain missing: `masari_ai_conversations`,
-  `masari_ai_conversation_messages`, and
-  `masari_account_unified_backups`.
-- The owner authorized adding those three tables and their required indexes
-  after the verified backup. The DDL has **not** yet been applied.
-- The live Accounts Compose file is
-  `/home/ubuntu/masari-accounts-production/compose.refresh-candidate.yaml`.
-  The running Accounts container still uses the old image and only mounts
-  the PostgreSQL password. The new master key is not mounted and the
-  Accounts container has not been recreated.
+- Read-only schema inspection confirmed `ai_sessions.family_id` and
+  `masari_account_documents.revision` already existed. The three missing
+  tables were subsequently created and verified present, along with both
+  conversation ordering indexes. Do not rerun the CREATE TABLE migration.
 - The owner authorized the Accounts API production update and read-only key
-  mount, but no production deployment or schema change has occurred yet.
+  mount. That update has been completed as described below.
 - The former dedicated PR #171 staging containers and volume were removed.
   Use disposable isolated PostgreSQL instances for restore drills; do not
   recreate a staging service or attach test data to production.
@@ -130,8 +121,11 @@ from source inspection alone.
 - The three approved tables and two conversation indexes are present.
   Accounts API startup completed and logged
   `Masari Oracle accounts listening on 0.0.0.0:8098`.
-- HTTP smoke checks passed: health 200; unauthenticated unified backup and
-  conversation collection requests both returned 401.
+- Local and public HTTPS smoke checks passed: health 200; unauthenticated
+  unified backup and conversation collection requests both returned 401.
+  Public host: `https://masari-accounts.edubridge.win`.
+- The exact Caddy routing file and trusted-proxy header policy remain
+  unverified; do not enable `MASARI_TRUST_PROXY` until inspected.
 - The original production Compose file remains unchanged. A byte-for-byte
   backup exists at
   `/home/ubuntu/masari-accounts-production/compose.refresh-candidate.yaml.before-pr224-20261217`.
@@ -139,9 +133,13 @@ from source inspection alone.
   `/home/ubuntu/masari-accounts-production/compose.pr224-07655fed.yaml`.
   The old image `masari-accounts:refresh-cd3abe7238f9` is retained for
   rollback.
-- Still pending: physical two-device acceptance and an isolated PostgreSQL
-  restore/rollback drill using synthetic data and a disposable test key.
-  Do not restore over production.
+- Still pending: manual signed QA APK workflow, physical two-device
+  acceptance, and an isolated PostgreSQL restore/rollback drill using
+  synthetic data and a disposable test key. Do not restore over production.
+- Manual QA workflow: [Google Oracle test APK](https://github.com/MohammedEmad333/masari/actions/workflows/google-oracle-test-apk.yml).
+  Run it on branch `feat/unified-account-cloud-sync`; retrieve artifact
+  `masari-oracle-accounts-ai-test-apk` (14-day retention). This is a test
+  APK, not an official release.
 
 ## Distribution gates — pending
 

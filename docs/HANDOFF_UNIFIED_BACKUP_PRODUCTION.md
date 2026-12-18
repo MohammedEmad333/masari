@@ -15,10 +15,11 @@
 | `main` commit | `5419e6c83b7964755e650245b5fb8847b060a1fe` |
 | `main` protection | Enabled |
 | Feature branch | `feat/unified-account-cloud-sync` |
-| Latest PR head | `07655fed098cfb0ba5b17e9b7461472344367f74` |
-| Latest code-bearing/tested head before handoff-only refresh | `c9317564b17d931945cec15c90e4d185fdfa2c2e` |
+| Latest PR head | `e4bfaa6830503e7cb87bc0849300c561fbb7480d` |
+| Latest application/code-bearing head | `c9317564b17d931945cec15c90e4d185fdfa2c2e` |
+| Production image build source | `07655fed098cfb0ba5b17e9b7461472344367f74` |
 | Handoff initial commit | `f5bfa424fed57063ba4865515aa3948983fdee26` |
-| Latest CI verification commit | `07655fed098cfb0ba5b17e9b7461472344367f74` |
+| Latest CI verification commit | `e4bfaa6830503e7cb87bc0849300c561fbb7480d` |
 | PR | [#224 — Unified Account Cloud Backup & Sync](https://github.com/MohammedEmad333/masari/pull/224) |
 | PR status | Open, Draft, mergeable; not merged |
 | PR base | `main` at `5419e6c83b7964755e650245b5fb8847b060a1fe` |
@@ -30,12 +31,12 @@ PR #196 remains open/draft. The last filename comparison found **zero overlappin
 ### CI on the exact PR head
 
 The following workflows were verified successful on the latest PR head
-`07655fed098cfb0ba5b17e9b7461472344367f74`:
+`e4bfaa6830503e7cb87bc0849300c561fbb7480d`:
 
-- [Flutter CI — run 50102226987](https://github.com/MohammedEmad333/masari/actions/runs/50102226987): formatting, analysis, Flutter tests, Android APK smoke build and temporary-key Google Play AAB smoke build.
-- [Masari AI Proxy CI — run 50102226897](https://github.com/MohammedEmad333/masari/actions/runs/50102226897): JavaScript checks, PostgreSQL integration, Docker Compose validation and container image smoke build.
+- [Flutter CI — run 50200072962](https://github.com/MohammedEmad333/masari/actions/runs/50200072962): formatting, analysis, Flutter tests, Android APK smoke build and temporary-key Google Play AAB smoke build.
+- [Masari AI Proxy CI — run 50200072968](https://github.com/MohammedEmad333/masari/actions/runs/50200072968): JavaScript checks, PostgreSQL integration, Docker Compose validation and container image smoke build.
 
-The latest PR head is documentation-only relative to the already tested code-bearing head. CI was rerun successfully on the documentation-updated head as well.
+The current PR head includes documentation updates recording the completed production Accounts API deployment; the application code was already built from the verified PR source commit shown above.
 
 These are CI smoke builds, not downloadable production-signed release artifacts and not physical-device acceptance.
 
@@ -105,7 +106,9 @@ The old staging containers `masari-accounts-staging` and `masari-postgres-stagin
 - Environment includes `MASARI_CONVERSATION_ENCRYPTION_KEY_FILE=/run/secrets/conversation_encryption_key` and existing Google OAuth client ID.
 - Latest operator verification: Accounts API running/healthy, image `pr224-07655fed`, restart count 0; logs show `Masari Oracle accounts listening on 0.0.0.0:8098`.
 - PostgreSQL and AI Proxy remained running/healthy with restart count 0. Neither was restarted.
-- HTTP smoke checks: `GET /health` -> 200; unauthenticated `GET /v1/backups/unified` -> 401; unauthenticated `GET /v1/assistant/conversations` -> 401.
+- Local HTTP smoke checks: `GET /health` -> 200; unauthenticated `GET /v1/backups/unified` -> 401; unauthenticated `GET /v1/assistant/conversations` -> 401.
+- Public HTTPS smoke checks against `https://masari-accounts.edubridge.win`: `GET /health` -> 200; unauthenticated unified backup -> 401; unauthenticated conversation collection -> 401.
+- A read-only search under `/etc/caddy` returned no routing configuration lines. Public HTTPS success proves the route works, but the exact Caddy config file and trusted-proxy forwarding policy have not yet been verified. `MASARI_TRUST_PROXY` was not added to the candidate Compose file; do not enable it until the actual reverse-proxy trust boundary and forwarded-header behavior are inspected.
 - The temporary secret-readability test passed for both mounted secrets under UID 1001, with the key verified as exactly 32 bytes.
 
 The active Compose file is now the PR #224 candidate file. Do not edit the old file or canonical template assuming they are active. Keep both rollback artifacts intact.
@@ -231,7 +234,7 @@ Keep PR #224 as Draft until the outstanding release and operational gates are sa
 
 ## 9. Exact next steps
 
-1. Build a physical-device QA APK from the current PR branch using the manual workflow `.github/workflows/google-oracle-test-apk.yml` on branch `feat/unified-account-cloud-sync`. This workflow signs with the configured upload certificate, verifies its fingerprint, and uploads artifact `masari-oracle-accounts-ai-test-apk` for 14 days. It is a test artifact, not a GitHub release or Play upload.
+1. Manually run [Google Oracle test APK](https://github.com/MohammedEmad333/masari/actions/workflows/google-oracle-test-apk.yml) on branch `feat/unified-account-cloud-sync`. Select **Run workflow**. This workflow signs with the configured upload certificate, verifies its fingerprint, and uploads artifact `masari-oracle-accounts-ai-test-apk` for 14 days. It is a test artifact, not a GitHub release or Play upload.
 2. Install the test APK on a clean/spare Android device. Do not uninstall or overwrite an existing Play-installed app: the upload certificate may differ from the Play app-signing certificate. Use an already-enrolled Google account; do not share Google tokens or passwords.
 3. Test explicit Google sign-in, initial automatic sync, account profile and conversation create/list/append/rename/delete using synthetic content. Verify the unified snapshot appears for that account without exposing plaintext or ciphertext in logs.
 4. Use a second physical device with the same enrolled Google account to verify clean-install restore. Then test independent offline edits, reconnect/409 merge, deletion tombstones, account A/B isolation, reminders, Arabic/English preferences, Moodle credential restore with a test endpoint, and legacy backup compatibility.
@@ -253,4 +256,4 @@ Keep PR #224 as Draft until the outstanding release and operational gates are sa
 
 ## 11. Ready-to-use next-conversation prompt
 
-Continue the Masari release/device acceptance from `docs/HANDOFF_UNIFIED_BACKUP_PRODUCTION.md` in `MohammedEmad333/masari`, using only GitHub account `MohammedEmad333`. PR #224 remains Open/Draft and is not merged. Production Accounts API now runs image `masari-accounts:pr224-07655fed`, healthy with zero restarts, with the 32-byte master key mounted read-only. PostgreSQL and AI Proxy remain healthy and were not restarted. The three conversation/unified tables and two indexes exist. The 2026-12-17 Restic backup snapshot is `faf4c19f974c3c2ac40c47bb967ccb86e42401c467161a7b0cabba9d1e485b8a`; its archive integrity was verified. The new key is in Bitwarden and passed a byte-for-byte restore test; never request or expose its value. API health returned 200 and unauthenticated unified/conversation endpoints returned 401. Next, dispatch `.github/workflows/google-oracle-test-apk.yml` manually on branch `feat/unified-account-cloud-sync`, install its test APK on a clean device, then perform two-device acceptance. Do not merge PR #224 or publish a release without separate explicit approval.
+Continue the Masari release/device acceptance from `docs/HANDOFF_UNIFIED_BACKUP_PRODUCTION.md` in `MohammedEmad333/masari`, using only GitHub account `MohammedEmad333`. PR #224 is Open/Draft and not merged; current head is `e4bfaa6830503e7cb87bc0849300c561fbb7480d`. Production Accounts API runs image `masari-accounts:pr224-07655fed`, healthy with zero restarts, and the new 32-byte master key is mounted read-only. PostgreSQL and AI Proxy remain healthy and were not restarted. The three conversation/unified tables and two indexes exist. The Restic PostgreSQL backup snapshot is `faf4c19f974c3c2ac40c47bb967ccb86e42401c467161a7b0cabba9d1e485b8a`; archive integrity passed. The key is in Bitwarden and passed byte-for-byte recovery; never request or expose it. Local and public API checks passed (health 200; unauthenticated unified and conversation endpoints 401). Next, manually run `Google Oracle test APK` workflow on branch `feat/unified-account-cloud-sync`, install its test APK on a clean/spare Android device and perform real Google sign-in and conversation/sync tests. Public endpoint works, but the actual Caddy config/trusted-proxy policy is not yet verified. Do not merge PR #224 or publish a release without separate explicit approval.

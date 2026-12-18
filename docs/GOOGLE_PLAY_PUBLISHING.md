@@ -26,7 +26,7 @@ This project has a separate manually triggered workflow at **Actions → Google 
 5. Upload AAB to **Internal testing** first; test fresh install, Moodle connection, push/local reminders, background sync, widgets, ZIP imports/exports, course QR links, RTL, notifications and Android 16 behavior.
 6. Prepare a publicly accessible privacy-policy URL, content rating, target audience, Data safety disclosure, app access instructions if necessary, ads declaration, screenshots, store icon (512 × 512), feature graphic (1024 × 500), title and descriptions. Verify every disclosure against the final implementation. Do not publish an unverified privacy claim.
 7. Review the **SCHEDULE_EXACT_ALARM** permission with Play Console and confirm the app's exact-reminder behavior; avoid restricted `USE_EXACT_ALARM` unless eligibility is established.
-8. Check Play Console's account-specific testing eligibility and production access requirements before rollout. Review the final AAB's target SDK (36), **application ID `com.mohammedemad333.masari`**, signing certificate, and version code (currently `5` from `2.2.1+5`). Increase `pubspec.yaml` build number for each subsequent Play upload.
+8. Check Play Console's account-specific testing eligibility and production access requirements before rollout. Review the final AAB's target SDK (36), **application ID `com.mohammedemad333.masari`**, signing certificate, and current release candidate source version (`2.4.5+30`, build number `30` in `pubspec.yaml`). Increase the build number for every subsequent Play upload. This candidate is not a Play upload or a published release; use the manually dispatched AAB workflow only after final PR approval and physical-device acceptance.
 
 ## Local upload-key generation (keep private)
 

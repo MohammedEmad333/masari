@@ -21,7 +21,12 @@ class MasariLibraryMaterialTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final typeLabel = material.isLink
+    final missing = !material.isLink && material.value.isEmpty;
+    final typeLabel = missing
+        ? (arabic
+              ? 'ملف محلي غير مستعاد'
+              : 'Local file unavailable on this device')
+        : material.isLink
         ? (arabic ? 'رابط' : 'Link')
         : (arabic ? 'ملف' : 'File');
 
@@ -38,7 +43,7 @@ class MasariLibraryMaterialTile extends StatelessWidget {
       ),
       title: Text(material.title, maxLines: 2, overflow: TextOverflow.ellipsis),
       subtitle: Text(typeLabel),
-      onTap: onOpen,
+      onTap: missing ? null : onOpen,
       trailing: IconButton(
         icon: const Icon(Icons.delete_outline_rounded),
         tooltip: arabic ? 'حذف المادة' : 'Delete material',

@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/deadline.dart';
 import 'ics_parser.dart';
+import 'unified_changes.dart';
 import 'moodle_calendar_link.dart';
 import 'calendar_source_merger.dart';
 
@@ -47,6 +48,8 @@ class CalendarRepository {
   final FlutterSecureStorage _secureStorage;
   String? lastSyncWarning;
 
+  void _publishUnifiedChange() => unifiedChanges.add(null);
+
   Future<void> migrateLegacyStorage() async {
     final prefs = await SharedPreferences.getInstance();
     final current = await _secureStorage.read(key: _secureCalendarUrlKey);
@@ -78,16 +81,23 @@ class CalendarRepository {
   Future<void> saveCalendarUrl(String value) async {
     final url = value.trim();
     _validateUrl(url);
+    if (url == await loadCalendarUrl()) return;
     await _secureStorage.write(key: _secureCalendarUrlKey, value: url);
+    _publishUnifiedChange();
   }
 
   Future<void> clearCalendarUrl() async {
+    if (await loadCalendarUrl() == null) return;
     await _secureStorage.delete(key: _secureCalendarUrlKey);
+    _publishUnifiedChange();
   }
 
   Future<void> clearAdditionalCalendarUrls() async {
+    final hadSources = (await loadAdditionalCalendarUrls()).isNotEmpty;
+    final hadLabels = (await loadCalendarLabels()).isNotEmpty;
     await _secureStorage.delete(key: _calendarLabelsKey);
     await _secureStorage.delete(key: _calendarSourcesKey);
+    if (hadSources || hadLabels) _publishUnifiedChange();
   }
 
   /// Additional feeds are stored securely because Moodle export URLs can
@@ -133,6 +143,7 @@ class CalendarRepository {
       key: _calendarSourcesKey,
       value: jsonEncode([...sources, url]),
     );
+    _publishUnifiedChange();
   }
 
   Future<Map<String, String>> loadCalendarLabels() async {
@@ -164,6 +175,7 @@ class CalendarRepository {
       key: _calendarLabelsKey,
       value: jsonEncode(names),
     );
+    _publishUnifiedChange();
   }
 
   Future<void> removeAdditionalCalendarUrl(String value) async {
@@ -174,10 +186,12 @@ class CalendarRepository {
       value: jsonEncode(labels),
     );
     final sources = await loadAdditionalCalendarUrls();
+    final next = sources.where((url) => url != value).toList();
     await _secureStorage.write(
       key: _calendarSourcesKey,
-      value: jsonEncode(sources.where((url) => url != value).toList()),
+      value: jsonEncode(next),
     );
+    if (next.length != sources.length) _publishUnifiedChange();
   }
 
   Future<List<Deadline>> loadCachedDeadlines() async {
@@ -221,11 +235,14 @@ class CalendarRepository {
       _apiCacheKey,
       jsonEncode(values.map((value) => value.toJson()).toList()),
     );
+    _publishUnifiedChange();
   }
 
   Future<void> clearCachedApiDeadlines() async {
     final prefs = await SharedPreferences.getInstance();
+    final existed = prefs.containsKey(_apiCacheKey);
     await prefs.remove(_apiCacheKey);
+    if (existed) _publishUnifiedChange();
   }
 
   Future<List<Deadline>> loadSessionDeadlines() async {
@@ -250,11 +267,14 @@ class CalendarRepository {
       _sessionCacheKey,
       jsonEncode(values.map((value) => value.toJson()).toList()),
     );
+    _publishUnifiedChange();
   }
 
   Future<void> clearSessionDeadlines() async {
     final prefs = await SharedPreferences.getInstance();
+    final existed = prefs.containsKey(_sessionCacheKey);
     await prefs.remove(_sessionCacheKey);
+    if (existed) _publishUnifiedChange();
   }
 
   Future<List<Deadline>> loadManualDeadlines() async {
@@ -279,12 +299,15 @@ class CalendarRepository {
       _manualKey,
       jsonEncode(deadlines.map((d) => d.toJson()).toList()),
     );
+    _publishUnifiedChange();
   }
 
   Future<List<Deadline>> sync({
     String? calendarUrl,
     List<String>? additionalCalendarUrls,
   }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final owner = prefs.getString(unifiedOwnerKey);
     final url = (calendarUrl ?? await loadCalendarUrl())?.trim();
     if (url == null || url.isEmpty) {
       throw const CalendarSyncException('Add your Moodle calendar URL first.');
@@ -340,13 +363,19 @@ class CalendarRepository {
     if (failedCount > 0) {
       lastSyncWarning = 'Additional calendars failed: $failedCount';
     }
-    final prefs = await SharedPreferences.getInstance();
+    // A WorkManager download can outlive the active account or feed.
+    await prefs.reload();
+    if (prefs.getString(unifiedOwnerKey) != owner ||
+        await loadCalendarUrl() != previousUrl) {
+      throw const CalendarSyncException('Calendar source changed during sync.');
+    }
     await prefs.setString(
       _cacheKey,
       jsonEncode(upcoming.map((deadline) => deadline.toJson()).toList()),
     );
     await prefs.setString(_lastSyncKey, DateTime.now().toIso8601String());
     await saveCalendarUrl(url);
+    _publishUnifiedChange();
     return upcoming;
   }
 
@@ -470,10 +499,15 @@ class CalendarRepository {
 
   Future<void> clearCachedCalendarData() async {
     final prefs = await SharedPreferences.getInstance();
+    final changed =
+        prefs.containsKey(_cacheKey) ||
+        prefs.containsKey(_completedIdsKey) ||
+        prefs.containsKey(_taskOffsetsKey);
     await prefs.remove(_cacheKey);
     await prefs.remove(_lastSyncKey);
     await prefs.remove(_completedIdsKey);
     await prefs.remove(_taskOffsetsKey);
+    if (changed) _publishUnifiedChange();
   }
 
   Future<DateTime?> loadLastSync() async {
@@ -509,6 +543,7 @@ class CalendarRepository {
       _reminderOffsetsKey,
       normalized.map((value) => value.toString()).toList(),
     );
+    _publishUnifiedChange();
   }
 
   Future<Map<String, List<int>>> loadTaskReminderOffsets() async {
@@ -536,6 +571,7 @@ class CalendarRepository {
   Future<void> saveTaskReminderOffsets(Map<String, List<int>> values) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_taskOffsetsKey, jsonEncode(values));
+    _publishUnifiedChange();
   }
 
   Future<Set<String>> loadCompletedIds() async {
@@ -546,6 +582,7 @@ class CalendarRepository {
   Future<void> saveCompletedIds(Set<String> values) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(_completedIdsKey, values.toList()..sort());
+    _publishUnifiedChange();
   }
 
   Future<String> loadThemeMode() async {
@@ -556,6 +593,7 @@ class CalendarRepository {
   Future<void> saveThemeMode(String value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_themeModeKey, value);
+    _publishUnifiedChange();
   }
 
   Future<bool> loadOfflineMode() async {
@@ -566,6 +604,7 @@ class CalendarRepository {
   Future<void> saveOfflineMode(bool value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_offlineModeKey, value);
+    _publishUnifiedChange();
   }
 
   Future<String> loadLocale() async {
@@ -576,6 +615,7 @@ class CalendarRepository {
   Future<void> saveLocale(String value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_localeKey, value);
+    _publishUnifiedChange();
   }
 
   void _validateUrl(String value) {

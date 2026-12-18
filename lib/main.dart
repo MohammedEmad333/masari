@@ -12,6 +12,7 @@ import 'theme/masari_theme.dart';
 import 'services/background_sync_service.dart';
 import 'services/calendar_repository.dart';
 import 'services/notification_service.dart';
+import 'services/unified_workspace.dart';
 
 final navigatorKey = GlobalKey<NavigatorState>();
 const courseChannel = MethodChannel('moodle_reminder/course_share');
@@ -62,9 +63,10 @@ Future<void> _bootstrap(AppController controller) async {
   controller.clearStartupError();
   try {
     await initializeDateFormatting();
+    await UnifiedWorkspace.prepareStartup();
     await controller.initialize();
-  } catch (error, stackTrace) {
-    debugPrint('Masari failed to load saved data: $error\n$stackTrace');
+  } catch (error) {
+    debugPrint('Masari failed to load saved data: ${error.runtimeType}');
     controller.reportStartupError();
   }
 

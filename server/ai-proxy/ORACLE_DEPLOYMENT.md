@@ -184,11 +184,18 @@ rollout checks pass.
    in a Groq organization on the **Free** plan. Verify the plan in Billing
    before use. Do not attach a payment method, upgrade, or reuse a paid
    organization's key. The proxy cannot determine a key's billing plan. A
-   Groq Free-plan rate limits (429) cause one TokenRouter attempt within the
+   A Groq Free-plan rate limit (429) causes one TokenRouter attempt within the
    same deadline. An exhausted TokenRouter limit does not trigger another call.
-   Confirm TokenRouter remains on a no-spend configuration before enabling
-   the route, including for overflow. Check the actual Groq project's requests
-   and tokens per minute/day in the
+   TokenRouter calls pin the exact [Free Self-hosted Inference model](https://www.tokenrouter.com/models/deepseek/deepseek-v4.1-flash-1214-free/),
+   `deepseek/deepseek-v4.1-flash-1214-free`, for both fallback and
+   TokenRouter-only traffic. Do not strip `-free` or substitute the priced
+   `openai/gpt-oss-120b`. The free pool has limited availability. Before
+   routing traffic, confirm the exact model is still listed at zero cost
+   and the actual TokenRouter key/account cannot be billed or roll over
+   to a paid route if free capacity is exhausted. A spending limit,
+   promotional credits, or a past $0 usage record alone does not verify
+   this. Do not use an unverified key for either path. Check the actual Groq
+   project's requests and tokens per minute/day in the
    [Groq Limits page](https://console.groq.com/settings/limits). The
    [published defaults](https://console.groq.com/docs/rate-limits) can change.
    Include long chat histories in capacity checks; the token cap can be hit
@@ -219,7 +226,7 @@ rollout checks pass.
      -f compose.oracle-groq.yaml config --quiet
    ```
 
-   `GROQ_MODEL` defaults to `openai/gpt-oss-120b`, the TokenRouter model;
+   `GROQ_MODEL` defaults to `openai/gpt-oss-120b` on Groq only;
    leave it at that for the first rollout. The adapter also accepts
    `openai/gpt-oss-20b`, but changing it should be tested separately. Keep the
    enable flag explicit and consistent in the server's deployment config.
@@ -233,11 +240,15 @@ rollout checks pass.
    bounded by the same 23-second budget that starts before validation and
    local quota work. Use the repository's mocked tests for forced primary
    failures and Groq 429; don't break or intentionally rate-limit either live
-   provider to test fallback. On a real
-   fallback, content-free `ai_provider_attempt` events show which provider
-   succeeded.
+   provider to test fallback. Once the separate QA TokenRouter key is
+   confirmed no-spend, test the exact free model directly by keeping Groq
+   off in QA. Check the actual QA responses and zero usage cost before
+   proceeding. On a real fallback, content-free `ai_provider_attempt`
+   events show which provider succeeded.
 6. To return to TokenRouter only, set `MASARI_GROQ_PRIMARY_ENABLED=false` and recreate
-   only `masari-ai` with the same verified configs. If removing the key file,
+   only `masari-ai` with the same verified configs. Keep the verified
+   free-only TokenRouter path; restoring an image that selects a priced
+   model is not a no-spend rollback. If removing the key file,
    remove the optional override and recreate the proxy before deleting its
    key. Leave PostgreSQL, the Accounts API and their volumes intact.
 

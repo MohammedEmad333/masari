@@ -10,14 +10,6 @@ import { createPairingRateLimiter, PAIRING_RATE_SCHEMA } from './oracle_pairing_
 import { createPairingHandler } from './oracle_pairing_http.mjs';
 import { createOracleAccountStore } from './oracle_account_store.mjs';
 
-const apiKeyFile = process.env.TOKENROUTER_API_KEY_FILE;
-const apiKey = apiKeyFile
-  ? readFileSync(apiKeyFile, 'utf8').trim()
-  : process.env.TOKENROUTER_API_KEY;
-if (!apiKey || apiKey.length < 10) {
-  throw new Error('A TokenRouter API key is required');
-}
-
 const passwordFile = process.env.MASARI_POSTGRES_PASSWORD_FILE;
 const connectionString = process.env.MASARI_POSTGRES_URL;
 if (!passwordFile && !connectionString) {
@@ -64,7 +56,7 @@ const authenticate = async token => {
 const logProvider = event => process.stdout.write(JSON.stringify(event) + '\n');
 const groq = loadGroqConfig();
 logProvider({ event: 'ai_groq_primary_config', outcome: groq.outcome });
-const complete = createCompletion({ tokenRouterKey: apiKey, groq: groq.config, log: logProvider });
+const complete = createCompletion({ groq: groq.config, log: logProvider });
 
 const { hasAssistantPrivacyAck } = createOracleAccountStore({ pool });
 const handler = createRequestHandler({

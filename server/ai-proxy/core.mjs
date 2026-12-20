@@ -126,29 +126,38 @@ export function createRequestHandler({
         /authtoken|export_execute\.php|https?:\/\/|bearer\s|password\s*[:=]|AIza[0-9A-Za-z_-]{10,}/i.test(item.content))) {
       return reply(res, 400, { error: 'sensitive_content' });
     }
-    const timestamp = now();
-    const minute = Math.floor(timestamp / 60000);
-    const day = Math.floor(timestamp / 86400000);
-    const stats = limits.get(user.uid) || { minute, minuteCount: 0, day, dayCount: 0 };
-    if (stats.minute !== minute) {
-      stats.minute = minute;
-      stats.minuteCount = 0;
-    }
-    if (stats.day !== day) {
-      stats.day = day;
-      stats.dayCount = 0;
-    }
-    if (stats.minuteCount >= maxPerMinute || stats.dayCount >= maxPerDay) {
-      return reply(res, 429, { error: 'quota_exceeded' });
-    }
     if (active >= maxParallel) {
       return reply(res, 503, { error: 'busy_retry_later' });
     }
-    stats.minuteCount++;
-    stats.dayCount++;
-    limits.set(user.uid, stats);
     active++;
     try {
+      // A current revision and a saved acknowledgment for this authenticated
+      // account are required before reserving quota or sending any text.
+      let allowGroq = false;
+      if (hasAssistantPrivacyAck && user.uid.startsWith('oracle:') &&
+          req.headers['x-masari-provider-notice'] === ASSISTANT_PRIVACY_REVISION) {
+        try { allowGroq = await hasAssistantPrivacyAck(user.uid.slice('oracle:'.length)) === true; } catch {}
+      }
+      if (res.destroyed) return;
+      if (!allowGroq) return reply(res, 502, { error: 'model_unavailable' });
+      const timestamp = now();
+      const minute = Math.floor(timestamp / 60000);
+      const day = Math.floor(timestamp / 86400000);
+      const stats = limits.get(user.uid) || { minute, minuteCount: 0, day, dayCount: 0 };
+      if (stats.minute !== minute) {
+        stats.minute = minute;
+        stats.minuteCount = 0;
+      }
+      if (stats.day !== day) {
+        stats.day = day;
+        stats.dayCount = 0;
+      }
+      if (stats.minuteCount >= maxPerMinute || stats.dayCount >= maxPerDay) {
+        return reply(res, 429, { error: 'quota_exceeded' });
+      }
+      stats.minuteCount++;
+      stats.dayCount++;
+      limits.set(user.uid, stats);
       try {
         await reserveQuota({ uid: user.uid, at: timestamp });
       } catch (error) {
@@ -164,15 +173,6 @@ export function createRequestHandler({
       res.once('close', onClose);
       let answer;
       try {
-        let allowGroq = false;
-        // The revision indicates a notice-aware client; only a matching acknowledgement
-        // for the authenticated account can make the request eligible.
-        if (hasAssistantPrivacyAck && typeof user.uid === 'string' &&
-            user.uid.startsWith('oracle:') &&
-            req.headers['x-masari-provider-notice'] === ASSISTANT_PRIVACY_REVISION) {
-          try { allowGroq = await hasAssistantPrivacyAck(user.uid.slice('oracle:'.length)) === true; } catch {}
-        }
-        if (res.destroyed) return;
         answer = await complete({ message, language: payload.language, history }, {
           signal: request.signal, startedAt, allowGroq,
         });

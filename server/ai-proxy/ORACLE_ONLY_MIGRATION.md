@@ -11,16 +11,17 @@ quota backend.
 2. Oracle verifies the Google ID token, maps the stable Google subject to an
    account ID, and issues a random short-lived bearer token.
 3. The app stores that token in Android secure storage.
-4. The AI proxy hashes and verifies the bearer against PostgreSQL, checks
-   expiry and revocation, then atomically reserves PostgreSQL quota.
-5. Only the explicitly submitted question, language and consent flag are
-   forwarded to TokenRouter.
+4. The AI proxy verifies the bearer and current notice acknowledgment, then
+   atomically reserves PostgreSQL quota for admitted requests.
+5. When Groq is enabled, the proxy sends the question, answer language and
+   bounded recent chat history to Groq only. Without eligibility or available
+   Groq service, the request fails without going to another provider.
 
 ## Deployment
 
 The AI and account services must share the same Masari PostgreSQL database.
-Set protected PostgreSQL and TokenRouter secret files in the server
-environment. There is no Firestore fallback and no Firebase configuration.
+Set protected PostgreSQL secret files and, when enabling Groq, its private
+key file. There is no Firestore fallback and no Firebase configuration.
 
 ## Legacy data
 

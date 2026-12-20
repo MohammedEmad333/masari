@@ -17,6 +17,7 @@ function fixture({ reserveRefresh, refreshSession, revokeRefreshSession } = {}) 
   const documents = new Map();
   const revisions = new Map();
   const profiles = new Map();
+  const privacy = new Set();
   const revoked = new Set();
   let accountDeleted = false;
   const clientIdentities = [];
@@ -51,6 +52,8 @@ function fixture({ reserveRefresh, refreshSession, revokeRefreshSession } = {}) 
       deleteConversation: async (id,cid) => {const item=conversations.get(id+':'+cid);if(!item||item.deletedAt)return false;item.deletedAt='2026-12-10T00:00:00.000Z';item.messages=[];item.revision++;return true;},
     },
     store: {
+      hasAssistantPrivacyAck: async id => privacy.has(id),
+      acceptAssistantPrivacy: async id => { privacy.add(id); return true; },
       getProfile: async id => ({ accountId: id, displayName: profiles.get(id) ?? null }),
       updateProfile: async (id, name) => {
         profiles.set(id, name.trim());
@@ -80,6 +83,7 @@ function fixture({ reserveRefresh, refreshSession, revokeRefreshSession } = {}) 
       deleteAccount: async id => {
         assert.equal(id, a);
         accountDeleted = true;
+        privacy.delete(id);
         documents.delete(id + ':personal');
         documents.delete(id + ':calendar');
         revoked.add(tokenA);
@@ -107,6 +111,22 @@ function fixture({ reserveRefresh, refreshSession, revokeRefreshSession } = {}) 
   }
   return { request, revoked, documents, profiles, conversations, clientIdentities, verifiedIdentities, get deleted() { return accountDeleted; } };
 }
+
+test('privacy acknowledgement is explicit, versioned, and attached to the authenticated account', async () => {
+  const f = fixture();
+  const path = '/v1/account/assistant-privacy';
+  const revision = 'assistant-privacy-v1';
+  assert.equal((await f.request('GET', path, null)).status, 401);
+  assert.deepEqual((await f.request('GET', path)).body, { revision, accepted: false });
+  assert.equal((await f.request('PUT', path, tokenA, { revision: 'old' })).status, 400);
+  assert.equal((await f.request('PUT', path, tokenA, { revision, accountId: b })).status, 400);
+  assert.deepEqual((await f.request('GET', path)).body, { revision, accepted: false });
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual((await f.request('PUT', path, tokenA, { revision })).body, { revision, accepted: true });
+  }
+  assert.deepEqual((await f.request('GET', path, tokenA)).body, { revision, accepted: true });
+  assert.deepEqual((await f.request('GET', path, tokenB)).body, { revision, accepted: false });
+});
 
 test('Google OIDC requires explicit enrollment before silent renewal', async () => {
   const f = fixture();

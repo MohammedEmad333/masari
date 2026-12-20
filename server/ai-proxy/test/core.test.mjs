@@ -8,11 +8,13 @@ async function fixture(options = {}) {
   const calls = [];
   const server = http.createServer(createRequestHandler({
     authenticate: async token => {
+      if (token === 'msr_other') return { uid: 'oracle:account-2', authMethod: 'oracle' };
       if (token !== 'msr_valid') throw new Error('denied');
       return { uid: 'oracle:account-1', authMethod: 'oracle' };
     },
     complete: async request => { calls.push(request); return 'OK'; },
     reserveQuota: async () => true,
+    hasAssistantPrivacyAck: async id => id === 'account-1',
     ...options,
   }));
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -24,10 +26,11 @@ async function fixture(options = {}) {
 }
 const body = (message = 'Help me study', fields = {}) =>
   JSON.stringify({ message, language: 'en', consent: true, ...fields });
-async function ask(fx, data, token = 'msr_valid') {
+async function ask(fx, data, token = 'msr_valid', providerNotice) {
   return fetch(fx.url + '/v1/assistant/ask', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token,
+      ...(providerNotice === undefined ? {} : { 'X-Masari-Provider-Notice': providerNotice }) },
     body: data,
   });
 }
@@ -149,7 +152,7 @@ test('Groq 429 fallback uses one admitted slot and durable quota reservation, pr
       },
     }),
   });
-  const pending = ask(fx, body());
+  const pending = ask(fx, body('Synthetic question'), 'msr_valid', 'assistant-privacy-v1');
   try {
     await fallbackInFlight;
     const busy = await ask(fx, body('Other question'));
@@ -162,6 +165,44 @@ test('Groq 429 fallback uses one admitted slot and durable quota reservation, pr
     assert.equal(reservations.length, 1);
     assert.deepEqual(calls, ['api.groq.com', 'api.tokenrouter.com']);
   } finally { unblock?.(); await fx.close(); }
+});
+
+test('legacy and unknown notice revisions stay on TokenRouter even with Groq enabled', async () => {
+  const calls = [];
+  const fx = await fixture({ complete: createCompletion({
+    tokenRouterKey: 'test-primary-key', groq: { apiKey: 'test-groq-key', model: 'openai/gpt-oss-120b' },
+    fetchImpl: async url => {
+      calls.push(new URL(url).hostname);
+      return Response.json({ choices: [{ message: { content: 'Legacy answer' } }] });
+    },
+  }) });
+  try {
+    for (const providerNotice of [undefined, 'groq-primary-v0', 'true', 'assistant-privacy-v1']) {
+      const result = await ask(fx, body('Synthetic question'), 'msr_valid', providerNotice);
+      assert.equal(result.status, 200);
+      assert.deepEqual(await result.json(), { answer: 'Legacy answer' });
+    }
+    const other = await ask(fx, body('Synthetic question'), 'msr_other', 'assistant-privacy-v1');
+    assert.equal(other.status, 200);
+    assert.deepEqual(calls, ['api.tokenrouter.com', 'api.tokenrouter.com', 'api.tokenrouter.com', 'api.groq.com', 'api.tokenrouter.com']);
+  } finally { await fx.close(); }
+});
+
+test('notice lookup failures do not send anything to Groq', async () => {
+  const calls = [];
+  const fx = await fixture({ hasAssistantPrivacyAck: async () => { throw new Error('private'); },
+    complete: createCompletion({
+      tokenRouterKey: 'test-primary-key', groq: { apiKey: 'test-groq-key', model: 'openai/gpt-oss-120b' },
+      fetchImpl: async url => {
+        calls.push(new URL(url).hostname);
+        return Response.json({ choices: [{ message: { content: 'Synthetic answer' } }] });
+      },
+    }),
+  });
+  try {
+    assert.equal((await ask(fx, body(), 'msr_valid', 'assistant-privacy-v1')).status, 200);
+    assert.deepEqual(calls, ['api.tokenrouter.com']);
+  } finally { await fx.close(); }
 });
 
 test('the HTTP boundary cancels the active provider when its peer disconnects', async () => {
@@ -200,7 +241,7 @@ test('returns the existing 502 contract if both providers fail', async () => {
       fetchImpl: async () => ++attempts === 1 ? new Response(null, { status: 502 }) : fallback,
     }) });
     try {
-      const result = await ask(fx, body());
+      const result = await ask(fx, body('Synthetic question'), 'msr_valid', 'assistant-privacy-v1');
       assert.equal(result.status, 502);
       assert.deepEqual(await result.json(), { error: expected });
       assert.equal(attempts, 2);

@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/deadline.dart';
 import 'ics_parser.dart';
 import 'moodle_calendar_link.dart';
+import 'moodle_maintenance.dart';
 import 'calendar_source_merger.dart';
 
 class CalendarSyncException implements Exception {
@@ -18,6 +19,10 @@ class CalendarSyncException implements Exception {
 
   @override
   String toString() => message;
+}
+
+class MoodleMaintenanceException extends CalendarSyncException {
+  const MoodleMaintenanceException() : super(MoodleMaintenance.message);
 }
 
 class CalendarRepository {
@@ -355,6 +360,8 @@ class CalendarRepository {
     if (preferred != url) {
       try {
         return await _downloadCalendar(preferred);
+      } on MoodleMaintenanceException {
+        rethrow; // A different export range cannot resolve maintenance.
       } on CalendarSyncException {
         // Moodle installations may reject custom ranges. Use the original
         // export period instead of disconnecting a working subscription.
@@ -385,6 +392,9 @@ class CalendarRepository {
       );
     }
     if (response.statusCode != 200) {
+      if (await MoodleMaintenance.matches(response)) {
+        throw const MoodleMaintenanceException();
+      }
       throw CalendarSyncException(
         'Moodle returned HTTP ${response.statusCode}. Check the calendar URL.',
       );

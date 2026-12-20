@@ -1,9 +1,14 @@
+import 'moodle_maintenance.dart';
+
 /// Human-readable feedback for Moodle synchronization failures.
 /// The task cache and the last successful iCalendar sync are independent.
 class SyncFeedback {
   const SyncFeedback._();
 
   static String errorMessage(String raw, {required bool arabic}) {
+    if (raw == MoodleMaintenance.message) {
+      return arabic ? 'المودل قيد الصيانة حالياً.' : MoodleMaintenance.message;
+    }
     if (!arabic) return raw;
     if (raw.startsWith('Moodle returned an HTML page instead of')) {
       return 'أرجع Moodle صفحة ويب بدل ملف التقويم. '

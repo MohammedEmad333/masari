@@ -4,7 +4,7 @@ The AI proxy accepts only short-lived Oracle-issued bearer sessions. It has no
 Firebase Admin SDK, Firebase Authentication, Firebase App Check, or Firestore
 runtime dependency.
 
-See the [unified backup API](../../docs/UNIFIED_BACKUP.md) and [staging recovery checks](ORACLE_ACCOUNTS_ROLLOUT.md). Only the Accounts API handles snapshots.
+See the [unified backup API](../../docs/UNIFIED_BACKUP.md) and [isolated restore and rollout checks](ORACLE_ACCOUNTS_ROLLOUT.md). Only the Accounts API handles snapshots.
 
 ## Runtime requirements
 
@@ -33,10 +33,11 @@ into logs.
 ## Reverse-proxy client identity
 
 The Oracle Accounts API and AI pairing endpoint use a per-client PostgreSQL
-rate limit before expensive authentication/pairing work. In the production
-Compose files, `MASARI_TRUST_PROXY=true` is enabled because both services are
-bound to localhost and reached through the trusted Caddy reverse proxy.
-Caddy must overwrite/append `X-Forwarded-For`; the service uses the rightmost
+rate limit before expensive authentication/pairing work. The checked-in
+Compose templates are not a record of the live proxy settings. The current
+Accounts rollout handoff does not record verified trusted-proxy behavior;
+leave trust disabled until the operator verifies the actual boundary and
+headers. If trust is enabled, Caddy must overwrite/append `X-Forwarded-For`; the service uses the rightmost
 valid address observed by Caddy. Never expose the Node ports directly or set
 `MASARI_TRUST_PROXY=true` when untrusted clients can reach the service
 without passing through that proxy. When proxy trust is disabled, the service
@@ -78,6 +79,15 @@ can be detected.
 
 ## Verify
 
-Run Node syntax checks and tests from the server directory, then validate
-both Oracle Compose files. CI also runs PostgreSQL integration tests for
-account isolation, revision conflicts, session revocation and account deletion.
+From `server/ai-proxy`, install the test driver and run the Node tests:
+
+```sh
+npm install --no-audit --no-fund --ignore-scripts --no-package-lock
+npm test
+```
+
+The PostgreSQL integration suite skips unless `MASARI_TEST_PG_URL` points to
+an isolated, disposable test database. Follow the
+[fresh-clone checklist](../../CONTRIBUTING.md#fresh-clone-smoke-checklist)
+and validate the Oracle Compose configurations as described in CI. Never
+run these integration tests against production.

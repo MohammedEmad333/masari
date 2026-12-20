@@ -6,26 +6,19 @@ calendar backups, unified encrypted account snapshots and AI quotas. The Android
 OIDC plus short-lived Oracle bearer sessions. Firebase Authentication,
 Firebase App Check, Firestore and Firebase Admin are not runtime dependencies.
 
-## Live production topology
+## Production topology
 
-| Purpose | Container | Image | Host binding |
-|---|---|---|---|
-| AI proxy | `masari-ai-proxy` | `masari-ai-proxy:oracle-e5e57de` | `127.0.0.1:8097 -> 8096` |
-| Accounts API | `masari-accounts-api` | `masari-accounts:refresh-cd3abe7238f9` | `127.0.0.1:8101 -> 8098` |
-| PostgreSQL | `masari-postgres` | `postgres:17-alpine` | private Compose network only |
+The AI proxy and Accounts API are separate application services behind HTTPS.
+They share Masari's dedicated PostgreSQL service, which is not publicly
+exposed. The Accounts service is managed separately from the AI proxy and
+PostgreSQL.
 
-The production Compose project for AI and PostgreSQL is `ai-proxy`.
-The Accounts API is maintained as a separate Compose project named
-`masari-accounts-production`, attached to the external network
-`ai-proxy_default`. Caddy routes
-`ai.edubridge.win` to localhost port 8097 and
-`masari-accounts.edubridge.win` to localhost port 8101.
-
-The existing production PostgreSQL volume is
-`ai-proxy_masari-ai-pgdata`. Do not rename, remove, recreate empty, or
-prune this volume during application deployments. PostgreSQL's internal
-service alias remains `masari-ai-postgres` for backwards-compatible DNS
-resolution, even though its container name is `masari-postgres`.
+See the [production handoff](../../docs/HANDOFF_UNIFIED_BACKUP_PRODUCTION.md)
+for the latest reported rollout state. Verify the current Compose project,
+active definition, image, reverse-proxy routing and database volume against
+the operator's private inventory before making any changes. Do not rename,
+remove, recreate or prune the existing PostgreSQL volume during an
+application deployment.
 
 ## Refresh-session rollout record (2026-12-07 UTC)
 
@@ -50,15 +43,11 @@ The operator reported successful deployment of Accounts API image
 - The rollback image `masari-accounts:rollback-oracle-e5e57de` and the
   original Compose definition were retained.
 
-On 2026-12-09 UTC, the operator reported successful synchronization of
-the canonical Accounts Compose template with the running candidate. The
-original Compose definition was retained separately. No containers were
-recreated, and all three services were reported healthy. On 2026-12-15 the
-operator identified the active Accounts project file as
-`/home/ubuntu/masari-accounts-production/compose.refresh-candidate.yaml`.
-That exact file and its mounts must be re-verified before future operations;
-do not assume the canonical template is the live Compose configuration.
-Keep the additive database schema.
+The operator later verified the refresh-session Compose configuration. The
+candidate described in the [production handoff](../../docs/HANDOFF_UNIFIED_BACKUP_PRODUCTION.md)
+has since superseded it; treat the refresh-session record as historical, not
+as a current deployment target. Never assume the canonical repository
+configuration is active. Keep the additive database schema intact.
 
 The operator subsequently reported successful real-device Google sign-in,
 offline use, AI access and logout on the signed 2.4.4+29 candidate.
@@ -205,15 +194,11 @@ docker compose -p masari-accounts-production \
   -f compose.oracle-accounts-production.yaml config --quiet
 ```
 
-Do not paste the OAuth value into logs or chat. The operator last reported
-the active Accounts Compose project as `masari-accounts-production`, using
-`/home/ubuntu/masari-accounts-production/compose.refresh-candidate.yaml`
-on 2026-12-15. Re-verify that exact file, image and mounts on the host before
-any deployment; this operator-reported file is the live configuration, while
-`compose.oracle-accounts-production.yaml` in the source checkout is only
-the canonical template. Never assume a template update changes the running
-project. Do not run `up`, `restart` or recreate containers without separate
-explicit production authorization.
+Do not paste the OAuth value into logs or chat. The command above checks the
+repository template, not the active deployment. Obtain the current live
+Compose definition from the operator's private inventory and verify the
+image and mounts before any approved deployment. Do not run `up`, `restart`
+or recreate containers without separate explicit production authorization.
 
 ## Backup and deployment safety
 

@@ -3,16 +3,19 @@
 This runbook applies only to the dedicated Masari Oracle services. Do not
 run its commands against EduBridge databases or unrelated containers.
 
+## Environments
+
+The dedicated PR #171 staging environment was retired on 2026-12-15.
+There is no shared Masari staging service. Run integration and recovery
+checks against disposable, isolated PostgreSQL instances with synthetic data
+and a test key; never point the test suite at production.
+
 ## Container names
 
 Production:
 - `masari-ai-proxy`
 - `masari-accounts-api`
 - `masari-postgres`
-
-The former PR #171 staging containers and database volume were removed on
-2026-12-15. No dedicated Masari staging service is maintained. Do not recreate
-or reference those retired resources in deployment commands.
 
 ## Read-only preflight
 
@@ -34,9 +37,6 @@ the working tree has unexplained changes, or a verified backup is unavailable.
 
 - AI health: `https://ai.edubridge.win/health`
 - Accounts health: `https://masari-accounts.edubridge.win/health`
-- AI proxy listens on localhost port 8097.
-- Accounts API listens on localhost port 8101.
-- PostgreSQL is private on `ai-proxy_default`.
 
 A missing bearer must be rejected with HTTP 401 by
 `/v1/assistant/ask` and `/v1/account/me`.
@@ -53,9 +53,12 @@ enable account enrollment for untrusted or automated requests.
 Before deploying an Accounts API image that includes persistent AI
 conversations, follow the no-clobber key provisioning and recovery procedure
 in the [Oracle deployment runbook](ORACLE_DEPLOYMENT.md#conversation-encryption-key).
-The live Accounts Compose file last reported by the operator is
-`/home/ubuntu/masari-accounts-production/compose.refresh-candidate.yaml`;
-inspect that exact file and its mounts before planning any rollout.
+The conversation-enabled production rollout and its recovery check were
+reported complete in the [production handoff](../../docs/HANDOFF_UNIFIED_BACKUP_PRODUCTION.md).
+The older refresh-session Compose file is a rollback reference, not the
+active candidate. Verify the live Compose definition and mounts with the
+operator's private runbook before applying any commands. Do not apply the
+generic repository template to production as a substitute.
 
 - Never rerun key generation when `private/conversation_encryption_key`
   already exists. A replacement key cannot decrypt existing conversation
@@ -135,7 +138,7 @@ compatibility checks in the [Oracle deployment runbook](ORACLE_DEPLOYMENT.md#ses
 
 ## Unified snapshot release gate
 
-No separate server-side staging deployment is maintained. Before any
+Use the isolated environment described above. Before any future
 production rollout:
 
 1. Re-verify that the original 32-byte conversation key exists and that its

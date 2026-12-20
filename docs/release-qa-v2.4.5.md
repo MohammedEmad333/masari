@@ -86,60 +86,36 @@ from source inspection alone.
 8. Confirm compatible older clients can still use the legacy backup
    endpoints and that the protected legacy calendar archive is not modified
    by unified sync.
+9. Use a large supported synthetic snapshot to record upload/restore time
+   and responsiveness. Interrupt an in-flight sync and restart the app;
+   confirm retry works and the two devices converge after concurrent edits.
 
-## Server recovery and rollout gates — backend deployed; device acceptance pending
+## Server recovery and rollout gates
 
-- The previously expected/original conversation key was not found in the
-  inspected source/production locations or Restic filename searches. Before
-  deployment, the production database inspection found no conversation
-  tables, so no existing deployed conversation records were identified.
-- A new random 32-byte production master key was created at the source
-  private path with owner `1001:1001` and mode `0400`. Its Base64 recovery
-  value is stored in the Bitwarden Secure Note
-  `Masari Production Encryption Key`. A hidden-prompt restore test compared
-  the recovered bytes with the server key and passed byte-for-byte. Never put
-  the key or Base64 value in this document, GitHub, chat or logs.
-- A fresh production PostgreSQL backup completed successfully on
-  2026-12-17. Restic snapshot:
-  `faf4c19f974c3c2ac40c47bb967ccb86e42401c467161a7b0cabba9d1e485b8a`,
-  tagged `masari-production-postgres`; the backup script verified the dump
-  using `pg_restore --file=/dev/null`.
-- Read-only schema inspection confirmed `ai_sessions.family_id` and
-  `masari_account_documents.revision` already existed. The three missing
-  tables were subsequently created and verified present, along with both
-  conversation ordering indexes. Do not rerun the CREATE TABLE migration.
-- The owner authorized the Accounts API production update and read-only key
-  mount. That update has been completed as described below.
-- The former dedicated PR #171 staging containers and volume were removed.
-  Use disposable isolated PostgreSQL instances for restore drills; do not
-  recreate a staging service or attach test data to production.
-- Production Accounts API update completed on 2026-12-17/18: image
-  `masari-accounts:pr224-07655fed` from PR #224 commit
-  `07655fed098cfb0ba5b17e9b7461472344367f74` is running healthy with zero
-  restarts. The 32-byte master key and PostgreSQL password are mounted
-  read-only. PostgreSQL and AI Proxy remained healthy with zero restarts.
-- The three approved tables and two conversation indexes are present.
-  Accounts API startup completed and logged
-  `Masari Oracle accounts listening on 0.0.0.0:8098`.
-- Local and public HTTPS smoke checks passed: health 200; unauthenticated
-  unified backup and conversation collection requests both returned 401.
-  Public host: `https://masari-accounts.edubridge.win`.
-- The exact Caddy routing file and trusted-proxy header policy remain
-  unverified; do not enable `MASARI_TRUST_PROXY` until inspected.
-- The original production Compose file remains unchanged. A byte-for-byte
-  backup exists at
-  `/home/ubuntu/masari-accounts-production/compose.refresh-candidate.yaml.before-pr224-20261217`.
-  The active candidate Compose file is
-  `/home/ubuntu/masari-accounts-production/compose.pr224-07655fed.yaml`.
-  The old image `masari-accounts:refresh-cd3abe7238f9` is retained for
-  rollback.
-- Still pending: manual signed QA APK workflow, physical two-device
-  acceptance, and an isolated PostgreSQL restore/rollback drill using
-  synthetic data and a disposable test key. Do not restore over production.
-- Manual QA workflow: [Google Oracle test APK](https://github.com/MohammedEmad333/masari/actions/workflows/google-oracle-test-apk.yml).
-  Run it on branch `feat/unified-account-cloud-sync`; retrieve artifact
-  `masari-oracle-accounts-ai-test-apk` (14-day retention). This is a test
-  APK, not an official release.
+The December 17–18 operator record says the conversation and unified-backup
+schema and Accounts API rollout are complete. The protected master-key
+recovery copy passed a byte-for-byte check before rollout, and the production
+PostgreSQL archive passed integrity validation. Archive validation is not an
+isolated restore or rollback drill. Health returned HTTP 200 and unauthenticated
+conversation and unified-backup requests returned HTTP 401. Those checks do
+not establish signed-in or cross-device behavior. Keep the exact host paths,
+secret-manager references, image identifiers and archive locators in the
+private operations record. See the [handoff](HANDOFF_UNIFIED_BACKUP_PRODUCTION.md).
+
+The dedicated staging environment was retired. Use synthetic data and a
+separate disposable PostgreSQL instance with a test key for the remaining
+restore and rollback drill. Never restore over production.
+
+## Signed Android QA APK — available as of 2026-12-20
+
+The [signed QA run](https://github.com/MohammedEmad333/masari/actions/runs/50276956207)
+passed at `e4bfaa6830503e7cb87bc0849300c561fbb7480d`. The artifact is
+`masari-oracle-accounts-ai-test-apk`, listed to expire at **2027-01-01 10:40 UTC**.
+Only Markdown changed between that build and the reviewed PR head
+`3a1b8cad355f3c330767fbb5ddd7d75c71092506`. Download that APK after confirming
+it still matches the candidate source. A new build is needed only if the
+artifact becomes unavailable or candidate code changes. This APK is only for
+QA; it is not a published GitHub release or Play upload.
 
 ## Distribution gates — pending
 

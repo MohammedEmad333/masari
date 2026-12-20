@@ -21,7 +21,7 @@ function fixture(results, options = {}) {
     log: entry => logs.push(entry),
     ...options,
   });
-  return { calls, logs, complete };
+  return { calls, logs, complete: (request, context) => complete(request, { allowGroq: true, ...context }) };
 }
 
 const scopes = calls => calls.map(call => new URL(call.url).hostname);
@@ -153,6 +153,14 @@ test('disabled Groq retains the original TokenRouter-only 25-second attempt', as
   await assert.rejects(fx.complete(prompt));
   assert.deepEqual(timers, [25_000]);
   assert.deepEqual(scopes(fx.calls), ['api.tokenrouter.com']);
+});
+
+test('an enabled Groq never sees a request without strict notice approval', async () => {
+  for (const allowGroq of [false, 'true', 1, undefined]) {
+    const fx = fixture([answer('Legacy answer')]);
+    assert.equal(await fx.complete(prompt, { allowGroq }), 'Legacy answer');
+    assert.deepEqual(scopes(fx.calls), ['api.tokenrouter.com']);
+  }
 });
 
 test('opt-in Groq setup works only with a readable mounted key and allowed model', () => {

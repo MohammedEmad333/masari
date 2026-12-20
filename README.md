@@ -42,11 +42,13 @@
 
 Firebase Core, Firebase Authentication, Firebase App Check and Cloud Firestore are not runtime dependencies of the current application. Optional account features use Google OpenID Connect through the Masari Oracle Accounts API. Oracle issues device sessions. Account profiles, credential hashes, personal backups, encrypted calendar backups and AI quotas use the Masari PostgreSQL database.
 
-Google sign-in is explicit and optional: opening Masari and background synchronization never launch Google authentication. Cloud requests can renew the 15-minute access token without opening Google. The session can last up to 30 days without renewal and up to 90 days in total. Local features remain usable offline and after session expiry. The AI proxy accepts Oracle-issued bearer sessions and reserves durable quotas in PostgreSQL before calling an external model provider. The provider receives the submitted question, the response language and a bounded set of recent turns from the current chat for context. By default only TokenRouter receives that text. If the operator enables Groq, Groq receives it first and TokenRouter can receive the same text as a fallback if Groq has a technical failure or reaches its provider rate limit. The assistant does not read Moodle calendars, local tasks, notes, tokens or backup contents, and it cannot edit Masari data.
+Google sign-in is explicit and optional: opening Masari and background synchronization never launch Google authentication. Cloud requests can renew the 15-minute access token without opening Google. The session can last up to 30 days without renewal and up to 90 days in total. Local features remain usable offline and after session expiry. The AI proxy accepts Oracle-issued bearer sessions and reserves durable quotas in PostgreSQL before calling an external model provider. The provider receives the submitted question, the response language and a bounded set of recent turns from the current chat for context. By default only TokenRouter receives that text. See the separate [Study Assistant Privacy Notice](docs/STUDY_ASSISTANT_PRIVACY.md) for provider routing and how the acknowledgment works. The assistant does not read Moodle calendars, local tasks, notes, tokens or backup contents, and it cannot edit Masari data.
 
 **Legacy backup note:** existing Firestore records are not deleted or automatically migrated. The Firebase-free app cannot read them. If a legacy Firestore backup is still needed, export or restore it with a compatible legacy build before moving to the current app.
 
 ## Privacy and security
+
+[Read the Study Assistant Privacy Notice in English or Arabic](docs/STUDY_ASSISTANT_PRIVACY.md).
 
 - The private Moodle iCalendar URL is a secret and is stored with Android secure storage.
 - Masari does not ask for a Moodle password.

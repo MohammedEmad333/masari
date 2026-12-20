@@ -75,8 +75,11 @@ that chat. Oracle sessions and account identifiers are never forwarded. The
 app rejects obvious URLs and credential-bearing text before sending; this
 is defence in depth, not a guarantee that every private detail can be detected.
 
-The default is TokenRouter only. When explicitly enabled, Groq receives each
-admitted request first. On a network error, timeout, Groq HTTP 408, 429 or 5xx, or an unusable success
+The default is TokenRouter only. When explicitly enabled, Groq receives an
+admitted request first only if it carries the current app notice revision and
+the authenticated account has a saved acknowledgment of that same revision.
+Legacy, missing, unknown and unacknowledged revisions go to TokenRouter only.
+On a network error, timeout, Groq HTTP 408, 429 or 5xx, or an unusable success
 response, TokenRouter can receive the same data in one fallback attempt. The
 proxy never tries both providers for local auth, validation, quota or capacity
 rejections, explicit provider refusals, or other provider 4xx responses. A
@@ -89,8 +92,9 @@ admission, with up to 8 seconds for Groq and 15 for TokenRouter, each bounded
 by the remaining time. The chain uses the original request's quota reservation
 and returns the same response shape. Each provider's usage is independent;
 a timed-out request can still count. Logs contain provider name, outcome,
-HTTP status if available and latency, never request or response content. There
-is no APK or database migration for routing. See [Groq primary rollout](ORACLE_DEPLOYMENT.md#optional-groq-primary)
+HTTP status if available and latency, never request or response content. An additive Accounts migration stores only the accepted notice revision for
+each authenticated account. The rollout requires an approved notice-aware app
+build and reachable, separate privacy information. See [Groq primary rollout](ORACLE_DEPLOYMENT.md#optional-groq-primary)
 before turning it on.
 
 ## Verify

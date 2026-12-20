@@ -93,8 +93,9 @@ export function createCompletion({
   tokenRouterKey, groq, fetchImpl = globalThis.fetch, log = () => {},
   now = () => performance.now(), timeout = ms => AbortSignal.timeout(ms),
 }) {
-  return async function complete(request, { signal: requestSignal, startedAt = now() } = {}) {
-    const deadline = groq ? startedAt + FALLBACK_TOTAL_MS : now() + PRIMARY_ONLY_MS;
+  return async function complete(request, { signal: requestSignal, startedAt = now(), allowGroq = false } = {}) {
+    const useGroq = groq && allowGroq === true;
+    const deadline = useGroq ? startedAt + FALLBACK_TOTAL_MS : now() + PRIMARY_ONLY_MS;
     const messages = formatMessages(request);
     async function attempt(provider, url, apiKey, body, cap) {
       const remaining = Math.min(cap, Math.floor(deadline - now()));
@@ -112,7 +113,7 @@ export function createCompletion({
     const tokenRouter = cap => attempt('tokenrouter', TOKENROUTER_URL, tokenRouterKey,
       { model: MODEL, max_tokens: MAX_TOKENS, stream: false, messages }, cap);
     let result;
-    if (groq) {
+    if (useGroq) {
       result = await attempt('groq', GROQ_URL, groq.apiKey, {
         model: groq.model, max_completion_tokens: MAX_TOKENS,
         reasoning_effort: 'low', stream: false, messages,

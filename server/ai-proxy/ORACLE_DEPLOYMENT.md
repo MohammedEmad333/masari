@@ -174,7 +174,10 @@ with this canonical template.
 
 Leave the override out of the active Compose config unless you intend to set
 up and test Groq as primary. The default TokenRouter-only deployment needs no
-Groq key. This change has no account or database migration.
+Groq key. The notice-gated build adds one small Accounts table with the
+acknowledged notice revision keyed by the existing account. Deploy the updated
+Accounts service before the notice-aware app, and keep Groq disabled until all
+rollout checks pass.
 
 1. Start outside production with an isolated proxy and synthetic prompts. Use
    a dedicated [Groq project](https://console.groq.com/docs/projects) and key
@@ -192,9 +195,13 @@ Groq key. This change has no account or database migration.
    before the request cap. Do not enable with a paid or billable fallback.
 2. Before sending real user text, enable [Zero Data Retention](https://console.groq.com/docs/your-data)
    for inference on the organization that owns the key and verify that it is
-   on in Data Controls. Make sure the app's user-facing notice covers Groq
-   and the recent chat turns sent for context. Withhold production enablement
-   until those checks and the separate production approval are complete.
+   on in Data Controls. Verify the approved separate privacy notice is
+   reachable, and the app obtains acknowledgement of its current generic
+   external-AI disclosure before sending. Do not enable the original ungated
+   #226 image for production traffic. In the notice-gated build, only an
+   eligible app request with a matching account acknowledgment can reach Groq.
+   Withhold production enablement until these checks and the separate
+   production approval are complete.
 3. Provision `private/groq_api_key` through your approved secret workflow.
    Restrict it to the owner or service identity (for a same-UID bind mount,
    mode `0600`) and make sure the container UID can read it. Do not put the

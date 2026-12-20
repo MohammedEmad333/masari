@@ -52,6 +52,16 @@ if (!databaseUrl) {
     assert.equal(await store.getDocument(bob, 'personal'), null);
   });
 
+  test('real PostgreSQL shares one version acknowledgment across sessions and isolates accounts', async () => {
+    assert.equal(await store.hasAssistantPrivacyAck(alice), false);
+    assert.equal(await store.hasAssistantPrivacyAck(bob), false);
+    assert.deepEqual(await Promise.all([store.acceptAssistantPrivacy(alice), store.acceptAssistantPrivacy(alice)]), [true, true]);
+    assert.equal(await createOracleAccountStore({ pool }).hasAssistantPrivacyAck(alice), true);
+    assert.equal(await store.hasAssistantPrivacyAck(bob), false);
+    const rows = await pool.query('SELECT notice_revision FROM masari_assistant_privacy_ack WHERE account_id=$1', [alice]);
+    assert.deepEqual(rows.rows, [{ notice_revision: 'assistant-privacy-v1' }]);
+  });
+
   test('first writer and optimistic compare-and-swap prevent lost updates', async () => {
     const initial = { schema: 1, manualTasks: [], plans: [] };
     const revision = await store.putDocument(alice, 'personal', initial, 0);
@@ -118,6 +128,9 @@ if (!databaseUrl) {
       version: 1, salt: 'YWJj', nonce: 'YWJj', ciphertext: 'YWJj', mac: 'YWJj',
     });
     await store.deleteAccount(alice);
+    assert.equal(await store.hasAssistantPrivacyAck(alice), false);
+    assert.equal(await store.acceptAssistantPrivacy(alice), false);
+    assert.equal((await pool.query('SELECT 1 FROM masari_assistant_privacy_ack WHERE account_id=$1',[alice])).rowCount,0);
     assert.equal(await sessions.authenticate(issued.token), null);
     assert.equal(await store.getDocument(alice, 'calendar'), null);
     assert.equal((await pool.query('SELECT 1 FROM masari_ai_conversations WHERE account_id=$1',[alice])).rowCount,0);

@@ -13,7 +13,7 @@ class AiAssistantException implements Exception {
   String toString() => 'AiAssistantException($code)';
 }
 
-/// Sends only the user's explicitly submitted question to the Oracle-protected
+/// Sends the submitted question and bounded chat history to the Oracle-protected
 /// proxy. The client never reads task data or sends Moodle credentials.
 class AiAssistantClient {
   AiAssistantClient({
@@ -56,6 +56,7 @@ class AiAssistantClient {
     required String message,
     required String language,
     List<Map<String, String>> history = const [],
+    Future<OracleAiSession?> Function()? acknowledgedAccountSession,
   }) async {
     if (!_validEndpoint(_endpoint)) {
       throw const AiAssistantException('not_configured');
@@ -96,7 +97,7 @@ class AiAssistantClient {
 
     final OracleAiSession? session;
     try {
-      session = await _oracleSessionProvider();
+      session = await (acknowledgedAccountSession ?? _oracleSessionProvider)();
     } catch (_) {
       throw const AiAssistantException('network_error');
     }
@@ -112,6 +113,9 @@ class AiAssistantClient {
             headers: {
               'Content-Type': 'application/json',
               'Authorization': 'Bearer ${session.token}',
+              if (acknowledgedAccountSession != null)
+                'X-Masari-Provider-Notice':
+                    OracleAccountClient.assistantPrivacyRevision,
             },
             body: jsonEncode({
               'message': prompt,

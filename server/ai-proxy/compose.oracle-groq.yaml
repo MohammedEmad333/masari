@@ -1,0 +1,14 @@
+# Optional Groq-primary override; do not include in the base deployment.
+services:
+  masari-ai:
+    environment:
+      MASARI_GROQ_PRIMARY_ENABLED: "${MASARI_GROQ_PRIMARY_ENABLED:-false}"
+      GROQ_API_KEY_FILE: /run/secrets/groq_api_key
+      GROQ_MODEL: "${GROQ_MODEL:-openai/gpt-oss-120b}"
+    volumes:
+      - type: bind
+        source: ./private/groq_api_key
+        target: /run/secrets/groq_api_key
+        read_only: true
+        bind:
+          create_host_path: false

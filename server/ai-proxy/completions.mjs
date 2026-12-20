@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs';
 
 const TOKENROUTER_URL = 'https://api.tokenrouter.com/v1/chat/completions';
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
-const MODEL = 'openai/gpt-oss-120b';
+const GROQ_DEFAULT_MODEL = 'openai/gpt-oss-120b';
+// Exact Free Self-hosted Inference model ID. Do not retry a priced alias.
+const TOKENROUTER_FREE_MODEL = 'deepseek/deepseek-v4.1-flash-1214-free';
 const MAX_TOKENS = 768;
 const FALLBACK_TOTAL_MS = 23_000;
 const GROQ_MS = 8_000;
@@ -13,9 +15,9 @@ const EN_REFUSAL = 'I can’t help with that request.';
 
 export function loadGroqConfig(env = process.env, readFile = readFileSync) {
   if (env.MASARI_GROQ_PRIMARY_ENABLED !== 'true') return { outcome: 'disabled' };
-  const model = env.GROQ_MODEL || MODEL;
+  const model = env.GROQ_MODEL || GROQ_DEFAULT_MODEL;
   // This adapter is configured and tested for the GPT-OSS family only.
-  if (![MODEL, 'openai/gpt-oss-20b'].includes(model)) return { outcome: 'invalid_model' };
+  if (![GROQ_DEFAULT_MODEL, 'openai/gpt-oss-20b'].includes(model)) return { outcome: 'invalid_model' };
   if (!env.GROQ_API_KEY_FILE) return { outcome: 'missing_key_file' };
   try {
     const apiKey = readFile(env.GROQ_API_KEY_FILE, 'utf8').trim();
@@ -111,7 +113,7 @@ export function createCompletion({
       return result;
     }
     const tokenRouter = cap => attempt('tokenrouter', TOKENROUTER_URL, tokenRouterKey,
-      { model: MODEL, max_tokens: MAX_TOKENS, stream: false, messages }, cap);
+      { model: TOKENROUTER_FREE_MODEL, max_tokens: MAX_TOKENS, stream: false, messages }, cap);
     let result;
     if (useGroq) {
       result = await attempt('groq', GROQ_URL, groq.apiKey, {

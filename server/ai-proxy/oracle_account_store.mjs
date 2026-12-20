@@ -1,4 +1,6 @@
 // Account-owned Oracle/PostgreSQL data; never accept an account ID from a request body.
+export const ASSISTANT_PRIVACY_REVISION = 'assistant-privacy-v1';
+
 export const ACCOUNT_DATA_SCHEMA = `
 CREATE TABLE IF NOT EXISTS masari_account_profiles (
   account_id uuid PRIMARY KEY REFERENCES ai_accounts(account_id),
@@ -12,6 +14,11 @@ CREATE TABLE IF NOT EXISTS masari_account_documents (
   revision bigint NOT NULL DEFAULT 1 CHECK (revision >= 1),
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (account_id, document_kind)
+);
+CREATE TABLE IF NOT EXISTS masari_assistant_privacy_ack (
+  account_id uuid NOT NULL REFERENCES ai_accounts(account_id),
+  notice_revision text NOT NULL,
+  PRIMARY KEY (account_id, notice_revision)
 );
 ALTER TABLE masari_account_documents
   ADD COLUMN IF NOT EXISTS revision bigint NOT NULL DEFAULT 1;
@@ -37,6 +44,27 @@ export function createOracleAccountStore({ pool } = {}) {
   }
   function ensureKind(kind) {
     if (!validKind(kind)) throw new TypeError('Invalid document kind');
+  }
+  async function hasAssistantPrivacyAck(accountId) {
+    ensureAccount(accountId);
+    const found = await pool.query({
+      text: `SELECT 1 FROM masari_assistant_privacy_ack n
+             JOIN ai_accounts a USING(account_id)
+             WHERE n.account_id=$1 AND n.notice_revision=$2 AND a.disabled_at IS NULL`,
+      values: [accountId, ASSISTANT_PRIVACY_REVISION],
+      query_timeout: 1500,
+    });
+    return found.rowCount === 1;
+  }
+  async function acceptAssistantPrivacy(accountId) {
+    ensureAccount(accountId);
+    // Serialize against account deletion and do not recreate a deleted account's acknowledgement.
+    await pool.query(`WITH active AS (
+      SELECT account_id FROM ai_accounts WHERE account_id=$1 AND disabled_at IS NULL FOR UPDATE
+    ) INSERT INTO masari_assistant_privacy_ack(account_id, notice_revision)
+      SELECT account_id, $2 FROM active ON CONFLICT DO NOTHING`,
+    [accountId, ASSISTANT_PRIVACY_REVISION]);
+    return hasAssistantPrivacyAck(accountId);
   }
   async function getProfile(accountId) {
     ensureAccount(accountId);
@@ -146,6 +174,7 @@ export function createOracleAccountStore({ pool } = {}) {
       await client.query('UPDATE ai_accounts SET disabled_at=now() WHERE account_id=$1', [accountId]);
       await client.query('DELETE FROM masari_ai_conversations WHERE account_id=$1', [accountId]);
       await client.query('DELETE FROM masari_account_documents WHERE account_id=$1', [accountId]);
+      await client.query('DELETE FROM masari_assistant_privacy_ack WHERE account_id=$1', [accountId]);
       await client.query('DELETE FROM masari_account_profiles WHERE account_id=$1', [accountId]);
       await client.query('DELETE FROM ai_sessions WHERE account_id=$1', [accountId]);
       await client.query('DELETE FROM masari_session_families WHERE account_id=$1', [accountId]);
@@ -162,5 +191,5 @@ export function createOracleAccountStore({ pool } = {}) {
       client.release();
     }
   }
-  return { getProfile, updateProfile, getDocument, getDocumentWithRevision, putDocument, deleteDocument, deleteAccount };
+  return { getProfile, updateProfile, hasAssistantPrivacyAck, acceptAssistantPrivacy, getDocument, getDocumentWithRevision, putDocument, deleteDocument, deleteAccount };
 }

@@ -8,6 +8,7 @@ import { createOracleSessions, SESSION_SCHEMA } from './oracle_sessions.mjs';
 import { createOraclePairing, PAIRING_SCHEMA } from './oracle_pairing.mjs';
 import { createPairingRateLimiter, PAIRING_RATE_SCHEMA } from './oracle_pairing_rate.mjs';
 import { createPairingHandler } from './oracle_pairing_http.mjs';
+import { createOracleAccountStore } from './oracle_account_store.mjs';
 
 const apiKeyFile = process.env.TOKENROUTER_API_KEY_FILE;
 const apiKey = apiKeyFile
@@ -65,9 +66,11 @@ const groq = loadGroqConfig();
 logProvider({ event: 'ai_groq_primary_config', outcome: groq.outcome });
 const complete = createCompletion({ tokenRouterKey: apiKey, groq: groq.config, log: logProvider });
 
+const { hasAssistantPrivacyAck } = createOracleAccountStore({ pool });
 const handler = createRequestHandler({
   authenticate,
   complete,
+  hasAssistantPrivacyAck: groq.config ? hasAssistantPrivacyAck : undefined,
   reserveQuota,
 });
 const port = Number(process.env.PORT || 8096);

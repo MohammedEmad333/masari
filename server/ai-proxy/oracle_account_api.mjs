@@ -1,3 +1,4 @@
+import { ASSISTANT_PRIVACY_REVISION } from './oracle_account_store.mjs';
 import { clientIdentity } from './client_identity.mjs';
 import { validDeviceKey, validRefreshToken, validRetryKey } from './oracle_device_sessions.mjs';
 
@@ -101,7 +102,7 @@ export function createOracleAccountHandler({
       return reply(res, 200, { status: 'ok' });
     }
     const authorized = new Set([
-      '/v1/auth/logout', '/v1/account/me',
+      '/v1/auth/logout', '/v1/account/me', '/v1/account/assistant-privacy',
       '/v1/backups/personal', '/v1/backups/calendar',
     ]);
     const exchange = path === '/v1/auth/google-oidc';
@@ -257,6 +258,22 @@ export function createOracleAccountHandler({
         if (req.method !== 'POST') return reply(res, 405, { error: 'method_not_allowed' });
         await revokeSession(bearer);
         return reply(res, 200, { status: 'signed_out' });
+      }
+      if (path === '/v1/account/assistant-privacy') {
+        const revision = ASSISTANT_PRIVACY_REVISION;
+        if (req.method === 'GET') {
+          return reply(res, 200, { revision, accepted: await store.hasAssistantPrivacyAck(id) });
+        }
+        if (req.method !== 'PUT') return reply(res, 405, { error: 'method_not_allowed' });
+        const body = await readJson(req, 256);
+        if (body.error) return reply(res, body.status, { error: body.error });
+        if (!allowed(body.value, ['revision']) || body.value.revision !== revision) {
+          return reply(res, 400, { error: 'invalid_notice_revision' });
+        }
+        if (!await store.acceptAssistantPrivacy(id)) {
+          return reply(res, 401, { error: 'invalid_authentication' });
+        }
+        return reply(res, 200, { revision, accepted: true });
       }
       if (path === '/v1/account/me') {
         if (req.method === 'GET') return reply(res, 200, await store.getProfile(id));

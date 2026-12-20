@@ -1,9 +1,12 @@
+import { ASSISTANT_PRIVACY_REVISION } from './oracle_account_store.mjs';
+
 // Pure HTTP boundary; Oracle authentication and model transport are injected.
 // No prompts, auth tokens or upstream responses are logged or persisted.
 export function createRequestHandler({
   authenticate,
   complete,
   reserveQuota,
+  hasAssistantPrivacyAck,
   now = () => Date.now(),
   maxParallel = 4,
   maxPerMinute = 5,
@@ -161,8 +164,17 @@ export function createRequestHandler({
       res.once('close', onClose);
       let answer;
       try {
+        let allowGroq = false;
+        // The revision indicates a notice-aware client; only a matching acknowledgement
+        // for the authenticated account can make the request eligible.
+        if (hasAssistantPrivacyAck && typeof user.uid === 'string' &&
+            user.uid.startsWith('oracle:') &&
+            req.headers['x-masari-provider-notice'] === ASSISTANT_PRIVACY_REVISION) {
+          try { allowGroq = await hasAssistantPrivacyAck(user.uid.slice('oracle:'.length)) === true; } catch {}
+        }
+        if (res.destroyed) return;
         answer = await complete({ message, language: payload.language, history }, {
-          signal: request.signal, startedAt,
+          signal: request.signal, startedAt, allowGroq,
         });
       } finally {
         res.off('close', onClose);

@@ -4,6 +4,7 @@ import { createCompletion, loadGroqConfig } from '../completions.mjs';
 
 const prompt = { message: 'Synthetic question', language: 'en' };
 const groq = { apiKey: 'test-groq-key', model: 'openai/gpt-oss-120b' };
+const freeModel = 'deepseek/deepseek-v4.1-flash-1214-free';
 const answer = content => Response.json({ choices: [{ message: { content } }] });
 const upstreamError = status => new Response('private upstream body', { status });
 
@@ -31,6 +32,7 @@ test('a usable Groq response never touches TokenRouter or changes the public ans
   const fx = fixture([answer('Ready.')]);
   assert.equal(await fx.complete(prompt), 'Ready.');
   assert.deepEqual(scopes(fx.calls), both.slice(0, 1));
+  assert.equal(fx.calls[0].body.model, 'openai/gpt-oss-120b');
   assert.equal(fx.logs[0].outcome, 'ok');
 });
 
@@ -49,7 +51,8 @@ test('forwards bounded text only with the original Arabic system instructions an
   assert.equal(fx.calls[0].headers.Authorization, 'Bearer test-groq-key');
   assert.equal(fx.calls[1].headers.Authorization, 'Bearer test-primary-key');
   assert.equal(fx.calls[1].redirect, 'manual');
-  assert.equal(fx.calls[1].body.model, fx.calls[0].body.model);
+  assert.equal(fx.calls[0].body.model, 'openai/gpt-oss-120b');
+  assert.equal(fx.calls[1].body.model, freeModel);
   assert.equal(fx.calls[0].body.max_completion_tokens, fx.calls[1].body.max_tokens);
   assert.equal(fx.calls[1].body.stream, false);
   assert.doesNotMatch(JSON.stringify(fx.calls[1].body), /private-oracle-id|test-primary-key/);
@@ -72,6 +75,7 @@ for (const [kind, primary] of [
     const fx = fixture([primary, answer('TokenRouter ready.')]);
     assert.equal(await fx.complete(prompt), 'TokenRouter ready.');
     assert.deepEqual(scopes(fx.calls), both);
+    assert.equal(fx.calls[1].body.model, freeModel);
     assert.match(fx.calls[1].body.messages[0].content, /English/);
   });
 }
@@ -105,6 +109,25 @@ test('a second 429 is terminal; terminal blanks stay blank for the HTTP boundary
   const blank = fixture([upstreamError(500), answer('  ')]);
   assert.equal(await blank.complete(prompt), '');
   assert.deepEqual(scopes(blank.calls), both);
+});
+
+test('free-model billing rejection, retirement, or exhaustion never retries a paid model', async () => {
+  for (const status of [402, 404, 429]) {
+    for (const allowGroq of [true, false]) {
+      const fx = fixture(allowGroq ? [upstreamError(429), upstreamError(status)] : [upstreamError(status)]);
+      await assert.rejects(fx.complete(prompt, { allowGroq }), { message: 'model_unavailable' });
+      assert.deepEqual(scopes(fx.calls), allowGroq ? both : ['api.tokenrouter.com']);
+      assert.deepEqual(fx.calls.map(call => call.body.model), allowGroq ? [groq.model, freeModel] : [freeModel]);
+    }
+  }
+});
+
+test('returns only the free model’s final text, never a separate reasoning field', async () => {
+  const fx = fixture([Response.json({ choices: [{ message: {
+    reasoning_content: 'Private reasoning', content: 'Final answer',
+  } }] })]);
+  assert.equal(await fx.complete(prompt, { allowGroq: false }), 'Final answer');
+  assert.equal(fx.calls[0].body.model, freeModel);
 });
 
 test('shares the admission-time deadline and gives the fallback only the remaining time', async () => {
@@ -142,7 +165,7 @@ test('cannot start fallback if the deadline expired or the client disconnected d
   assert.deepEqual(scopes(expired.calls), both.slice(0, 1));
 });
 
-test('disabled Groq retains the original TokenRouter-only 25-second attempt', async () => {
+test('disabled Groq makes one TokenRouter free-model attempt with the original 25-second budget', async () => {
   const cfg = loadGroqConfig({ GROQ_API_KEY_FILE: '/never-read' }, () => assert.fail('unexpected secret read'));
   assert.deepEqual(cfg, { outcome: 'disabled' });
   const timers = [];
@@ -152,6 +175,7 @@ test('disabled Groq retains the original TokenRouter-only 25-second attempt', as
   });
   await assert.rejects(fx.complete(prompt));
   assert.deepEqual(timers, [25_000]);
+  assert.equal(fx.calls[0].body.model, freeModel);
   assert.deepEqual(scopes(fx.calls), ['api.tokenrouter.com']);
 });
 
@@ -159,6 +183,7 @@ test('an enabled Groq never sees a request without strict notice approval', asyn
   for (const allowGroq of [false, 'true', 1, undefined]) {
     const fx = fixture([answer('Legacy answer')]);
     assert.equal(await fx.complete(prompt, { allowGroq }), 'Legacy answer');
+    assert.equal(fx.calls[0].body.model, freeModel);
     assert.deepEqual(scopes(fx.calls), ['api.tokenrouter.com']);
   }
 });

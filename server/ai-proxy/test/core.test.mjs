@@ -142,8 +142,8 @@ test('Groq 429 fallback uses one admitted slot and durable quota reservation, pr
     reserveQuota: async input => { reservations.push(input); },
     complete: createCompletion({
       tokenRouterKey: 'test-primary-key', groq: { apiKey: 'test-groq-key', model: 'openai/gpt-oss-120b' },
-      fetchImpl: async url => {
-        calls.push(new URL(url).hostname);
+      fetchImpl: async (url, request) => {
+        calls.push([new URL(url).hostname, JSON.parse(request.body).model]);
         if (calls.length === 1) return new Response(null, { status: 429 });
         return new Promise(resolve => {
           unblock = () => resolve(Response.json({ choices: [{ message: { content: 'Recovered' } }] }));
@@ -163,7 +163,10 @@ test('Groq 429 fallback uses one admitted slot and durable quota reservation, pr
     assert.equal(success.status, 200);
     assert.deepEqual(await success.json(), { answer: 'Recovered' });
     assert.equal(reservations.length, 1);
-    assert.deepEqual(calls, ['api.groq.com', 'api.tokenrouter.com']);
+    assert.deepEqual(calls, [
+      ['api.groq.com', 'openai/gpt-oss-120b'],
+      ['api.tokenrouter.com', 'deepseek/deepseek-v4.1-flash-1214-free'],
+    ]);
   } finally { unblock?.(); await fx.close(); }
 });
 
@@ -171,8 +174,8 @@ test('legacy and unknown notice revisions stay on TokenRouter even with Groq ena
   const calls = [];
   const fx = await fixture({ complete: createCompletion({
     tokenRouterKey: 'test-primary-key', groq: { apiKey: 'test-groq-key', model: 'openai/gpt-oss-120b' },
-    fetchImpl: async url => {
-      calls.push(new URL(url).hostname);
+    fetchImpl: async (url, request) => {
+      calls.push([new URL(url).hostname, JSON.parse(request.body).model]);
       return Response.json({ choices: [{ message: { content: 'Legacy answer' } }] });
     },
   }) });
@@ -184,7 +187,8 @@ test('legacy and unknown notice revisions stay on TokenRouter even with Groq ena
     }
     const other = await ask(fx, body('Synthetic question'), 'msr_other', 'assistant-privacy-v1');
     assert.equal(other.status, 200);
-    assert.deepEqual(calls, ['api.tokenrouter.com', 'api.tokenrouter.com', 'api.tokenrouter.com', 'api.groq.com', 'api.tokenrouter.com']);
+    const free = ['api.tokenrouter.com', 'deepseek/deepseek-v4.1-flash-1214-free'];
+    assert.deepEqual(calls, [free, free, free, ['api.groq.com', 'openai/gpt-oss-120b'], free]);
   } finally { await fx.close(); }
 });
 

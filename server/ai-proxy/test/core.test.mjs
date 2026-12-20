@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createRequestHandler } from '../core.mjs';
+import { createCompletion } from '../completions.mjs';
 
 async function fixture(options = {}) {
   const calls = [];
@@ -16,8 +17,10 @@ async function fixture(options = {}) {
   }));
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const url = 'http://127.0.0.1:' + server.address().port;
-  return { calls, url, close: () => new Promise((resolve, reject) =>
-    server.close(err => err ? reject(err) : resolve())) };
+  return { calls, url, close: () => new Promise((resolve, reject) => {
+    server.close(err => err ? reject(err) : resolve());
+    server.closeAllConnections();
+  }) };
 }
 const body = (message = 'Help me study', fields = {}) =>
   JSON.stringify({ message, language: 'en', consent: true, ...fields });
@@ -125,4 +128,82 @@ test('rejects invalid, oversized and credential-bearing history', async () => {
     assert.equal((await ask(fx, body('Follow up', { history: [{role:'user',content:'https://private.example'}] }))).status, 400);
     assert.equal(fx.calls.length, 0);
   } finally { await fx.close(); }
+});
+
+test('provider fallback uses one admitted slot and durable quota reservation, preserving the app response', async () => {
+  let unblock, announce;
+  const fallbackInFlight = new Promise(resolve => { announce = resolve; });
+  const calls = [], reservations = [];
+  const fx = await fixture({
+    maxParallel: 1,
+    reserveQuota: async input => { reservations.push(input); },
+    complete: createCompletion({
+      tokenRouterKey: 'test-primary-key', groq: { apiKey: 'test-groq-key', model: 'openai/gpt-oss-120b' },
+      fetchImpl: async url => {
+        calls.push(new URL(url).hostname);
+        if (calls.length === 1) return new Response(null, { status: 502 });
+        return new Promise(resolve => {
+          unblock = () => resolve(Response.json({ choices: [{ message: { content: 'Recovered' } }] }));
+          announce();
+        });
+      },
+    }),
+  });
+  const pending = ask(fx, body());
+  try {
+    await fallbackInFlight;
+    const busy = await ask(fx, body('Other question'));
+    assert.equal(busy.status, 503);
+    assert.deepEqual(await busy.json(), { error: 'busy_retry_later' });
+    unblock();
+    const success = await pending;
+    assert.equal(success.status, 200);
+    assert.deepEqual(await success.json(), { answer: 'Recovered' });
+    assert.equal(reservations.length, 1);
+    assert.deepEqual(calls, ['api.tokenrouter.com', 'api.groq.com']);
+  } finally { unblock?.(); await fx.close(); }
+});
+
+test('the HTTP boundary cancels the active provider when its peer disconnects', async () => {
+  let announce, observe;
+  const ready = new Promise(resolve => { announce = resolve; });
+  const cancelled = new Promise(resolve => { observe = resolve; });
+  const fx = await fixture({ complete: async (_input, context) => {
+    announce();
+    return new Promise((_, reject) => {
+      context.signal.addEventListener('abort', () => { observe(); reject(context.signal.reason); }, { once: true });
+    });
+  } });
+  const client = new AbortController();
+  const pending = fetch(fx.url + '/v1/assistant/ask', {
+    method: 'POST', signal: client.signal,
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer msr_valid' },
+    body: body(),
+  });
+  try {
+    await ready;
+    client.abort();
+    await assert.rejects(pending, { name: 'AbortError' });
+    await cancelled;
+  } finally { client.abort(); await fx.close(); }
+});
+
+
+test('returns the existing 502 contract if both providers fail', async () => {
+  for (const [fallback, expected] of [
+    [new Response('private provider error', { status: 429 }), 'model_unavailable'],
+    [Response.json({ choices: [{ message: { content: '   ' } }] }), 'empty_model_response'],
+  ]) {
+    let attempts = 0;
+    const fx = await fixture({ complete: createCompletion({
+      tokenRouterKey: 'test-primary-key', groq: { apiKey: 'test-groq-key', model: 'openai/gpt-oss-120b' },
+      fetchImpl: async () => ++attempts === 1 ? new Response(null, { status: 502 }) : fallback,
+    }) });
+    try {
+      const result = await ask(fx, body());
+      assert.equal(result.status, 502);
+      assert.deepEqual(await result.json(), { error: expected });
+      assert.equal(attempts, 2);
+    } finally { await fx.close(); }
+  }
 });

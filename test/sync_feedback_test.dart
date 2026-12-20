@@ -13,6 +13,15 @@ void main() {
     expect(SyncFeedback.errorMessage(error, arabic: false), error);
   });
 
+  test('confirmed maintenance is shown in the selected language', () {
+    const error = 'Moodle is currently under maintenance.';
+    expect(SyncFeedback.errorMessage(error, arabic: false), error);
+    expect(
+      SyncFeedback.errorMessage(error, arabic: true),
+      'المودل قيد الصيانة حالياً.',
+    );
+  });
+
   test('Moodle API failure is translated separately', () {
     expect(
       SyncFeedback.errorMessage(

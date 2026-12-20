@@ -135,7 +135,6 @@ Never connect staging to the production volume or production credentials.
 
 The server directory requires protected files:
 
-- `private/tokenrouter_api_key`
 - `private/postgres_client_password`
 - `private/postgres_server_password`
 
@@ -170,95 +169,45 @@ deployment may be managed from the existing
 `~/masari-accounts-production/compose.yaml`; keep that file synchronized
 with this canonical template.
 
-## Optional Groq primary
+## Groq-only rollout
 
-Leave the override out of the active Compose config unless you intend to set
-up and test Groq as primary. The default TokenRouter-only deployment needs no
-Groq key. The notice-gated build adds one small Accounts table with the
-acknowledged notice revision keyed by the existing account. Deploy the updated
-Accounts service before the notice-aware app, and keep Groq disabled until all
-rollout checks pass.
+This AI proxy starts with Groq off and needs no TokenRouter key. Do not carry
+forward the old TokenRouter bind mount or environment values. Without an
+enabled, valid Groq config, the assistant returns unavailable. Other Masari
+features do not depend on AI. The Groq key may stay in its private file while
+the stopped feature is not using it.
 
-1. Start outside production with an isolated proxy and synthetic prompts. Use
-   a dedicated [Groq project](https://console.groq.com/docs/projects) and key
-   in a Groq organization on the **Free** plan. Verify the plan in Billing
-   before use. Do not attach a payment method, upgrade, or reuse a paid
-   organization's key. The proxy cannot determine a key's billing plan. A
-   A Groq Free-plan rate limit (429) causes one TokenRouter attempt within the
-   same deadline. An exhausted TokenRouter limit does not trigger another call.
-   TokenRouter calls pin the exact [Free Self-hosted Inference model](https://www.tokenrouter.com/models/deepseek/deepseek-v4.1-flash-1214-free/),
-   `deepseek/deepseek-v4.1-flash-1214-free`, for both fallback and
-   TokenRouter-only traffic. Do not strip `-free` or substitute the priced
-   `openai/gpt-oss-120b`. The free pool has limited availability. Before
-   routing traffic, confirm the exact model is still listed at zero cost
-   and the actual TokenRouter key/account cannot be billed or roll over
-   to a paid route if free capacity is exhausted. A spending limit,
-   promotional credits, or a past $0 usage record alone does not verify
-   this. Do not use an unverified key for either path. Check the actual Groq
-   project's requests and tokens per minute/day in the
-   [Groq Limits page](https://console.groq.com/settings/limits). The
-   [published defaults](https://console.groq.com/docs/rate-limits) can change.
-   Include long chat histories in capacity checks; the token cap can be hit
-   before the request cap. Do not enable with a paid or billable fallback.
-2. Before sending real user text, enable [Zero Data Retention](https://console.groq.com/docs/your-data)
-   for inference on the organization that owns the key and verify that it is
-   on in Data Controls. Verify the approved separate privacy notice is
-   reachable, and the app obtains acknowledgement of its current generic
-   external-AI disclosure before sending. Do not enable the original ungated
-   #226 image for production traffic. In the notice-gated build, only an
-   eligible app request with a matching account acknowledgment can reach Groq.
-   Withhold production enablement until these checks and the separate
-   production approval are complete.
-3. Provision `private/groq_api_key` through your approved secret workflow.
-   Restrict it to the owner or service identity (for a same-UID bind mount,
-   mode `0600`) and make sure the container UID can read it. Do not put the
-   value in `.env`, shell history, chat, Git, or logs. The optional override
-   mounts the file read-only and refuses to create a missing host file.
-4. Keep the active project's name, base config, overlays and volume unchanged.
-   Append `-f compose.oracle-groq.yaml` (adjust the path for the layout); the
-   example below applies only to the canonical localhost deployment. In
-   isolated QA use its own project, port, database, key and actual Compose
-   files, never the production values. Validate with `config --quiet` first:
-
-   ```bash
-   MASARI_GROQ_PRIMARY_ENABLED=true docker compose -p ai-proxy \
-     -f compose.oracle.yaml -f compose.oracle-postgres.yaml \
-     -f compose.oracle-groq.yaml config --quiet
-   ```
-
-   `GROQ_MODEL` defaults to `openai/gpt-oss-120b` on Groq only;
-   leave it at that for the first rollout. The adapter also accepts
-   `openai/gpt-oss-20b`, but changing it should be tested separately. Keep the
-   enable flag explicit and consistent in the server's deployment config.
-5. Only after approval, use that verified Compose configuration to build and
-   recreate **only** `masari-ai` (`up -d --no-deps --build masari-ai`). Check
-   the startup event `ai_groq_primary_config` reports `enabled`; this only
-   validates local config. `/health` only checks the process. Verify an
-   approved synthetic authenticated question over the actual QA reverse proxy
-   in English and Arabic and check the latency margin against the Android
-   30-second timeout. Groq gets up to 8 seconds and TokenRouter up to 15, both
-   bounded by the same 23-second budget that starts before validation and
-   local quota work. Use the repository's mocked tests for forced primary
-   failures and Groq 429; don't break or intentionally rate-limit either live
-   provider to test fallback. Once the separate QA TokenRouter key is
-   confirmed no-spend, test the exact free model directly by keeping Groq
-   off in QA. Check the actual QA responses and zero usage cost before
-   proceeding. On a real fallback, content-free `ai_provider_attempt`
-   events show which provider succeeded.
-6. To return to TokenRouter only, set `MASARI_GROQ_PRIMARY_ENABLED=false` and recreate
-   only `masari-ai` with the same verified configs. Keep the verified
-   free-only TokenRouter path; restoring an image that selects a priced
-   model is not a no-spend rollback. If removing the key file,
-   remove the optional override and recreate the proxy before deleting its
-   key. Leave PostgreSQL, the Accounts API and their volumes intact.
-
-If paid usage is approved later, configure and verify a
-[Groq monthly spend limit](https://console.groq.com/docs/spend-limits) before
-upgrading/routing traffic. This is an organization-wide cap on paid plans,
-not an API-key cap. Keep Masari in a dedicated billing organization if an
-independent monthly cap is needed. A timed-out Groq primary call can already
-count against its limits. TokenRouter fallback consumes its own quota; confirm
-TokenRouter's separate no-spend controls before enabling this mode.
+1. Verify the exact [Groq project](https://console.groq.com/docs/projects)
+   is in a dedicated organization on the [Free plan](https://console.groq.com/settings/billing/plans)
+   without paid billing. Verify inference [Zero Data Retention](https://console.groq.com/docs/your-data)
+   in the organization that owns the key. The proxy cannot validate the
+   provider account's billing or retention settings. Check the [project limits](https://console.groq.com/settings/limits);
+   long history can exhaust the token quota even if requests are below the cap.
+2. The approved notice-aware app and known Accounts API must already support
+   the current saved acknowledgment. No new Accounts or PostgreSQL migration
+   is needed for this proxy-only change. Do not enable for legacy builds or for
+   missing, stale or unverified acceptance. No such request can reach Groq.
+3. Mount `private/groq_api_key` read-only with mode `0600` and service owner.
+   Keep the key out of Git, build contexts, logs, chat, and `.env`. Verify the
+   active Compose project, working directory, overlays and volume. Back up
+   PostgreSQL under the existing procedure and validate the exact Compose
+   configuration with `config --quiet`; never print effective secret values.
+   Do not recreate Accounts, Caddy, or PostgreSQL for this proxy change.
+4. Use the reviewed Caddy/localhost layout and `compose.oracle-groq.yaml`.
+   Keep `MASARI_GROQ_PRIMARY_ENABLED=false` until separate activation approval.
+   `GROQ_MODEL` defaults to `openai/gpt-oss-120b`; the adapter accepts only
+   that model and `openai/gpt-oss-20b`. A local startup event or `/health`
+   result is not proof of provider access.
+5. Verify the layout with isolated synthetic signed-in requests and bounded
+   history. Only Groq may receive an eligible request. Verify unacknowledged
+   or legacy requests make no provider attempt. Use offline mocks for Groq
+   429, timeout and other outages, never force a live rate limit. The proxy
+   uses the existing 23-second admission budget and caps the Groq attempt
+   at 8 seconds. Stop if a gate fails; there is no fallback or paid retry.
+6. For a no-spend rollback, set `MASARI_GROQ_PRIMARY_ENABLED=false` and
+   recreate only `masari-ai` on the reviewed Groq-only image. Do not restore
+   a serving image that can route to TokenRouter. Do not remove the Groq key
+   file until its mount is removed; leave all database volumes unchanged.
 
 ## Backup and deployment safety
 
@@ -305,7 +254,7 @@ stored backup outside this VM for disaster recovery.
 - Verify PostgreSQL quota reservations persist across restarts.
 - Verify personal backup ownership, revision conflicts, and account deletion.
 - Verify encrypted Moodle calendar backup round-trip on two devices.
-- Configure provider-side TokenRouter spending limits separately.
+- Verify the dedicated Groq Free plan, inference Zero Data Retention and no fallback.
 - Never expose prompts, bearer tokens, pairing codes, Moodle calendar URLs,
   or personal backup contents in logs.
 

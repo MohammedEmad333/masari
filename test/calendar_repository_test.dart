@@ -307,6 +307,59 @@ void main() {
     client.close();
   });
 
+  test(
+    'Moodle maintenance keeps saved deadlines and the last good sync',
+    () async {
+      const url =
+          'https://moodle.example/calendar/export_execute.php'
+          '?authtoken=synthetic&time=week';
+      const maintenance =
+          '<!DOCTYPE html><html lang="ar"><head>'
+          '<title>Synthetic university portal</title></head>'
+          '<body id="page-maintenance-message"><h2>قيد الصيانة</h2></body></html>';
+      var available = true;
+      final requested = <Uri>[];
+      final client = MockClient((request) async {
+        requested.add(request.url);
+        return available
+            ? http.Response(
+                'BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:saved\n'
+                'SUMMARY:Saved quiz\nDTSTART:20300504T100000Z\n'
+                'END:VEVENT\nEND:VCALENDAR',
+                200,
+              )
+            : http.Response(
+                maintenance,
+                503,
+                headers: {'content-type': 'text/html; charset=utf-8'},
+              );
+      });
+      addTearDown(client.close);
+      final repository = CalendarRepository(client: client);
+      await repository.sync(calendarUrl: url);
+      final lastSync = await repository.loadLastSync();
+      expect(lastSync, isNotNull);
+      requested.clear();
+      available = false;
+
+      await expectLater(
+        repository.sync(),
+        throwsA(
+          isA<MoodleMaintenanceException>().having(
+            (exception) => exception.message,
+            'message',
+            'Moodle is currently under maintenance.',
+          ),
+        ),
+      );
+      expect(requested, hasLength(1));
+      expect(requested.single.queryParameters['preset_time'], 'custom');
+      expect(await repository.loadCalendarUrl(), url);
+      expect(await repository.loadLastSync(), lastSync);
+      expect((await repository.loadCachedDeadlines()).single.uid, 'saved');
+    },
+  );
+
   test('invalid iCalendar response preserves previous cache', () async {
     final prefs = await SharedPreferences.getInstance();
     final deadline = Deadline(

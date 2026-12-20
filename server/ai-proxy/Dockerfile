@@ -6,7 +6,7 @@ WORKDIR /app
 COPY package.json ./
 RUN npm install --omit=dev --no-audit --no-fund && npm cache clean --force
 
-COPY index.mjs core.mjs postgres_quota.mjs \
+COPY index.mjs core.mjs completions.mjs postgres_quota.mjs \
      oracle_sessions.mjs oracle_device_sessions.mjs oracle_pairing.mjs oracle_pairing_rate.mjs \
      oracle_pairing_http.mjs oracle_provision.mjs \
      google_oidc.mjs client_identity.mjs \

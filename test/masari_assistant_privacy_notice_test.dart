@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:moodle_reminder/screens/ai_assistant_screen.dart';
 import 'package:moodle_reminder/screens/masari_assistant_privacy_notice.dart';
 import 'package:moodle_reminder/theme/masari_theme.dart';
 
@@ -44,7 +45,7 @@ void main() {
   }
 
   testWidgets(
-    'privacy notice mentions external provider and data limitations',
+    'privacy notice explains chat context and sensitive information only',
     (tester) async {
       await tester.pumpWidget(
         const MaterialApp(
@@ -52,8 +53,48 @@ void main() {
         ),
       );
 
-      expect(find.textContaining('TokenRouter'), findsOneWidget);
-      expect(find.textContaining('cannot read tasks'), findsOneWidget);
+      expect(find.textContaining('up to 12 recent messages'), findsOneWidget);
+      expect(find.textContaining('calendar tokens'), findsOneWidget);
+      expect(find.textContaining('Groq'), findsNothing);
+      expect(find.textContaining('TokenRouter'), findsNothing);
+      expect(find.textContaining('cannot read tasks'), findsNothing);
     },
   );
+
+  for (final arabic in [false, true]) {
+    testWidgets('canceling the notice preserves the draft ($arabic)', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(home: AiAssistantScreen(arabic: arabic)),
+      );
+      final composer = find.byType(TextField);
+      await tester.enterText(composer, 'Explain fractions');
+      final send = find.byTooltip(arabic ? 'اسأل المساعد' : 'Ask AI');
+      await tester.tap(send);
+      await tester.pumpAndSettle();
+      expect(find.byType(MasariAssistantPrivacyNotice), findsOneWidget);
+      expect(
+        find.text(arabic ? 'إشعار الخصوصية' : 'Privacy notice'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Groq'), findsNothing);
+      expect(find.textContaining('TokenRouter'), findsNothing);
+      expect(
+        find.textContaining(arabic ? 'رموز تقويم' : 'calendar tokens'),
+        findsOneWidget,
+      );
+      expect(
+        find.text(arabic ? 'أوافق وأرسل' : 'Agree and send'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text(arabic ? 'إلغاء' : 'Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.byType(MasariAssistantPrivacyNotice), findsNothing);
+      expect(
+        tester.widget<TextField>(composer).controller!.text,
+        'Explain fractions',
+      );
+    });
+  }
 }

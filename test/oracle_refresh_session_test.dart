@@ -54,6 +54,21 @@ class FailingLogoutCleanupStore extends OracleAccountSessionStore {
   }
 }
 
+class MemoryPrivacySessionStore extends OracleAccountSessionStore {
+  MemoryPrivacySessionStore(OracleAccountSession session)
+    : state = OracleAccountState(session: session);
+
+  OracleAccountState state;
+
+  @override
+  Future<OracleAccountState> read() async => state;
+
+  @override
+  Future<void> write(OracleAccountState value) async {
+    state = value;
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
@@ -72,6 +87,66 @@ void main() {
       googleIdentityToken: google ?? () async => fail('Google was invoked'),
     );
   }
+
+  test(
+    'assistant privacy acknowledgement is backed by the account, not the device',
+    () async {
+      final storeA = MemoryPrivacySessionStore(session(expired: false));
+      final storeA2 = MemoryPrivacySessionStore(
+        session(expired: false, rotated: true),
+      );
+      final storeB = MemoryPrivacySessionStore(
+        OracleAccountSession(
+          'msr_${'f' * 64}',
+          DateTime.now().toUtc().add(const Duration(minutes: 30)),
+        ),
+      );
+      final serverAccepted = <String>{};
+      var writes = 0;
+      Future<http.Response> fakeAccounts(http.Request request) async {
+        expect(request.url.path, '/v1/account/assistant-privacy');
+        final authorization = request.headers['authorization'];
+        final user =
+            authorization == 'Bearer $oldAccess' ||
+                authorization == 'Bearer $newAccess'
+            ? 'A'
+            : 'B';
+        if (request.method == 'PUT') {
+          expect(jsonDecode(request.body), {
+            'revision': 'assistant-privacy-v1',
+          });
+          writes++;
+          serverAccepted.add(user);
+        }
+        return http.Response(
+          jsonEncode({
+            'revision': 'assistant-privacy-v1',
+            'accepted': serverAccepted.contains(user),
+          }),
+          200,
+        );
+      }
+
+      final a = createClient(storeA, fakeAccounts);
+      final otherDevice = createClient(storeA2, fakeAccounts);
+      final b = createClient(storeB, fakeAccounts);
+      final first = (await a.ensureValidSession())!;
+      final second = (await otherDevice.ensureValidSession())!;
+      final otherAccount = (await b.ensureValidSession())!;
+      expect(await a.assistantPrivacyAccepted(first), isFalse);
+      expect(writes, 0);
+      await a.acceptAssistantPrivacy(first);
+      expect(await otherDevice.assistantPrivacyAccepted(second), isTrue);
+      expect(await b.assistantPrivacyAccepted(otherAccount), isFalse);
+      expect(writes, 1);
+      await storeA.write(OracleAccountState(session: otherAccount));
+      await expectLater(
+        a.acceptAssistantPrivacy(first),
+        throwsA(isA<OracleAccountSessionUnavailable>()),
+      );
+      expect(writes, 1);
+    },
+  );
 
   test(
     'preserves cursor query parameters on authenticated API requests',

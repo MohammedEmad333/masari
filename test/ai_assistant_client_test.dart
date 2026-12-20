@@ -37,6 +37,22 @@ void main() {
         'language': 'en',
         'consent': true,
       });
+      expect(
+        captured!.headers.containsKey('x-masari-provider-notice'),
+        isFalse,
+      );
+      await client.ask(
+        message: 'How do I revise?',
+        language: 'en',
+        acknowledgedAccountSession: () async => OracleAiSession(
+          token,
+          DateTime.now().toUtc().add(const Duration(minutes: 30)),
+        ),
+      );
+      expect(
+        captured!.headers['x-masari-provider-notice'],
+        'assistant-privacy-v1',
+      );
       client.dispose();
     },
   );

@@ -1,4 +1,4 @@
-// Pure HTTP boundary; Oracle authentication and TokenRouter transport are injected.
+// Pure HTTP boundary; Oracle authentication and model transport are injected.
 // No prompts, auth tokens or upstream responses are logged or persisted.
 export function createRequestHandler({
   authenticate,
@@ -39,6 +39,7 @@ export function createRequestHandler({
     if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) {
       return reply(res, 415, { error: 'content_type' });
     }
+    const startedAt = performance.now();
     const authorization = req.headers.authorization || '';
     if (!authorization.startsWith('Bearer ') || authorization.length > 4103) {
       return reply(res, 401, { error: 'sign_in_required' });
@@ -154,13 +155,25 @@ export function createRequestHandler({
         // Deny by default if PostgreSQL or the budget limiter is unavailable.
         return reply(res, 503, { error: 'quota_service_unavailable' });
       }
-      const answer = await complete({ message, language: payload.language, history });
+      if (res.destroyed) return;
+      const request = new AbortController();
+      const onClose = () => request.abort();
+      res.once('close', onClose);
+      let answer;
+      try {
+        answer = await complete({ message, language: payload.language, history }, {
+          signal: request.signal, startedAt,
+        });
+      } finally {
+        res.off('close', onClose);
+      }
+      if (res.destroyed) return;
       if (typeof answer !== 'string' || !answer.trim()) {
         return reply(res, 502, { error: 'empty_model_response' });
       }
       return reply(res, 200, { answer: answer.slice(0, 4000) });
     } catch {
-      return reply(res, 502, { error: 'model_unavailable' });
+      if (!res.destroyed) return reply(res, 502, { error: 'model_unavailable' });
     } finally {
       active--;
     }

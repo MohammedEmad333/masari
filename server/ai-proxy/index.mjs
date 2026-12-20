@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { createPostgresQuota, QUOTA_SCHEMA } from './postgres_quota.mjs';
 import { createRequestHandler } from './core.mjs';
+import { createCompletion, loadGroqConfig } from './completions.mjs';
 import { createOracleSessions, SESSION_SCHEMA } from './oracle_sessions.mjs';
 import { createOraclePairing, PAIRING_SCHEMA } from './oracle_pairing.mjs';
 import { createPairingRateLimiter, PAIRING_RATE_SCHEMA } from './oracle_pairing_rate.mjs';
@@ -59,36 +60,10 @@ const authenticate = async token => {
   return { uid: 'oracle:' + session.uid, authMethod: 'oracle' };
 };
 
-const complete = async ({ message, language, history = [] }) => {
-  const response = await fetch('https://api.tokenrouter.com/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      Authorization: 'Bearer ' + apiKey,
-      'Content-Type': 'application/json',
-    },
-    signal: AbortSignal.timeout(25000),
-    body: JSON.stringify({
-      model: 'openai/gpt-oss-120b',
-      max_tokens: 768,
-      stream: false,
-      messages: [
-        {
-          role: 'system',
-          content: language === 'ar'
-            ? 'أنت مساعد دراسي. أجب بالعربية بإيجاز. لا تدّعِ وصولك إلى تقويم أو مهام المستخدم. لا تزعم تنفيذ تنبيه أو تعديل.'
-            : 'You are a study assistant. Reply concisely in English. Never claim access to the user calendar or tasks, or claim to schedule or edit anything.',
-        },
-        ...history.map(item => ({ role: item.role, content: item.content })),
-        { role: 'user', content: message },
-      ],
-    }),
-  });
-  if (!response.ok) throw new Error('upstream_unavailable');
-  const payload = await response.json();
-  const answer = payload?.choices?.[0]?.message?.content;
-  if (typeof answer !== 'string') throw new Error('invalid_upstream_response');
-  return answer;
-};
+const logProvider = event => process.stdout.write(JSON.stringify(event) + '\n');
+const groq = loadGroqConfig();
+logProvider({ event: 'ai_groq_fallback_config', outcome: groq.outcome });
+const complete = createCompletion({ tokenRouterKey: apiKey, groq: groq.config, log: logProvider });
 
 const handler = createRequestHandler({
   authenticate,

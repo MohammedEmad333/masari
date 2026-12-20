@@ -12,14 +12,8 @@ services:
     environment:
       NODE_ENV: production
       MASARI_TRUST_PROXY: "true"
-      TOKENROUTER_API_KEY_FILE: /run/secrets/tokenrouter_api_key
       HOST: 0.0.0.0
       PORT: "8096"
-    volumes:
-      - type: bind
-        source: ./private/tokenrouter_api_key
-        target: /run/secrets/tokenrouter_api_key
-        read_only: true
     # Bind only to localhost; Caddy provides public HTTPS.
     ports:
       - "127.0.0.1:${MASARI_AI_HOST_PORT:-8097}:8096"

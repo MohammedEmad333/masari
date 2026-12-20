@@ -1,15 +1,10 @@
 import { readFileSync } from 'node:fs';
 
-const TOKENROUTER_URL = 'https://api.tokenrouter.com/v1/chat/completions';
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const GROQ_DEFAULT_MODEL = 'openai/gpt-oss-120b';
-// Exact Free Self-hosted Inference model ID. Do not retry a priced alias.
-const TOKENROUTER_FREE_MODEL = 'deepseek/deepseek-v4.1-flash-1214-free';
 const MAX_TOKENS = 768;
-const FALLBACK_TOTAL_MS = 23_000;
+const ADMISSION_BUDGET_MS = 23_000;
 const GROQ_MS = 8_000;
-const TOKENROUTER_FALLBACK_MS = 15_000;
-const PRIMARY_ONLY_MS = 25_000;
 const AR_REFUSAL = 'لا يمكنني المساعدة في هذا الطلب.';
 const EN_REFUSAL = 'I can’t help with that request.';
 
@@ -89,44 +84,27 @@ async function callProvider({ fetchImpl, url, apiKey, body, signal, requestSigna
   }
 }
 
-const RETRYABLE = new Set(['upstream_retryable', 'empty', 'malformed', 'timeout', 'network']);
-
 export function createCompletion({
-  tokenRouterKey, groq, fetchImpl = globalThis.fetch, log = () => {},
+  groq, fetchImpl = globalThis.fetch, log = () => {},
   now = () => performance.now(), timeout = ms => AbortSignal.timeout(ms),
 }) {
   return async function complete(request, { signal: requestSignal, startedAt = now(), allowGroq = false } = {}) {
-    const useGroq = groq && allowGroq === true;
-    const deadline = useGroq ? startedAt + FALLBACK_TOTAL_MS : now() + PRIMARY_ONLY_MS;
-    const messages = formatMessages(request);
-    async function attempt(provider, url, apiKey, body, cap) {
-      const remaining = Math.min(cap, Math.floor(deadline - now()));
-      if (requestSignal?.aborted) return { outcome: 'cancelled' };
-      if (remaining <= 0) return { outcome: 'timeout' };
-      const start = now();
-      const timer = timeout(remaining);
-      const signal = requestSignal ? AbortSignal.any([requestSignal, timer]) : timer;
-      const result = await callProvider({ fetchImpl, url, apiKey, body, signal, requestSignal, language: request.language });
-      log({ event: 'ai_provider_attempt', provider, outcome: result.outcome,
-        ...(result.status === undefined ? {} : { status: result.status }),
-        latencyMs: Math.max(0, Math.round(now() - start)) });
-      return result;
-    }
-    const tokenRouter = cap => attempt('tokenrouter', TOKENROUTER_URL, tokenRouterKey,
-      { model: TOKENROUTER_FREE_MODEL, max_tokens: MAX_TOKENS, stream: false, messages }, cap);
-    let result;
-    if (useGroq) {
-      result = await attempt('groq', GROQ_URL, groq.apiKey, {
-        model: groq.model, max_completion_tokens: MAX_TOKENS,
-        reasoning_effort: 'low', stream: false, messages,
-      }, GROQ_MS);
-      const tryTokenRouter = RETRYABLE.has(result.outcome) || result.outcome === 'upstream_rate_limited';
-      if (tryTokenRouter && !requestSignal?.aborted && now() < deadline) {
-        result = await tokenRouter(TOKENROUTER_FALLBACK_MS);
-      }
-    } else {
-      result = await tokenRouter(PRIMARY_ONLY_MS);
-    }
+    if (!groq || allowGroq !== true || requestSignal?.aborted) throw new Error('model_unavailable');
+    const start = now();
+    const remaining = Math.min(GROQ_MS, Math.floor(startedAt + ADMISSION_BUDGET_MS - start));
+    if (remaining <= 0) throw new Error('model_unavailable');
+    const timer = timeout(remaining);
+    const signal = requestSignal ? AbortSignal.any([requestSignal, timer]) : timer;
+    const result = await callProvider({
+      fetchImpl, url: GROQ_URL, apiKey: groq.apiKey, signal, requestSignal, language: request.language,
+      body: {
+        model: groq.model, max_completion_tokens: MAX_TOKENS, reasoning_effort: 'low',
+        stream: false, messages: formatMessages(request),
+      },
+    });
+    log({ event: 'ai_provider_attempt', provider: 'groq', outcome: result.outcome,
+      ...(result.status === undefined ? {} : { status: result.status }),
+      latencyMs: Math.max(0, Math.round(now() - start)) });
     if (result.outcome === 'ok' || result.outcome === 'refused') return result.answer;
     if (result.outcome === 'empty') return '';
     throw new Error('model_unavailable');

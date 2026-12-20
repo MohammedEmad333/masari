@@ -1,4 +1,4 @@
-# Optional Groq-primary override; do not include in the base deployment.
+# Optional Groq-only override; do not include in the base deployment.
 services:
   masari-ai:
     environment:

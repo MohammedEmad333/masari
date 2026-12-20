@@ -87,11 +87,17 @@ The Flutter CI workflow also builds an Android APK smoke artifact and a temporar
 ### AI proxy checks
 
 ```bash
+# From the repository root
 cd server/ai-proxy
+npm install --no-audit --no-fund --ignore-scripts --no-package-lock
 npm test
 ```
 
-The server test suite includes Node tests and PostgreSQL integration coverage in CI. Do not run production deployment commands as part of local tests.
+The server does not track an npm lockfile, so use the same
+install command as CI rather than `npm ci`. Without `MASARI_TEST_PG_URL`,
+PostgreSQL integration tests are skipped. See the
+[fresh-clone checklist](CONTRIBUTING.md#fresh-clone-smoke-checklist) for
+local Android and isolated database checks.
 
 ## Release process
 

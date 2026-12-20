@@ -324,6 +324,39 @@ class OracleAccountClient {
     return response;
   }
 
+  static const assistantPrivacyRevision = 'assistant-privacy-v1';
+
+  Future<bool> assistantPrivacyAccepted(OracleAccountSession session) =>
+      _assistantPrivacy('GET', session);
+
+  Future<void> acceptAssistantPrivacy(OracleAccountSession session) async {
+    if (!await _assistantPrivacy('PUT', session)) {
+      throw StateError('Privacy acknowledgment was not saved.');
+    }
+  }
+
+  Future<bool> _assistantPrivacy(
+    String method,
+    OracleAccountSession session,
+  ) async {
+    final response = await request(
+      method,
+      '/v1/account/assistant-privacy',
+      data: method == 'PUT' ? {'revision': assistantPrivacyRevision} : null,
+      boundSession: session,
+    );
+    if (response.statusCode != 200 || !await isCurrent(session)) {
+      throw StateError('Privacy acknowledgment is unavailable.');
+    }
+    final body = jsonDecode(response.body);
+    if (body is! Map ||
+        body['revision'] != assistantPrivacyRevision ||
+        body['accepted'] is! bool) {
+      throw const FormatException('Privacy acknowledgment is invalid.');
+    }
+    return body['accepted'] as bool;
+  }
+
   Future<Map<String, dynamic>> profile({
     OracleAccountSession? boundSession,
   }) async {

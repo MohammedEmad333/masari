@@ -26,11 +26,12 @@ async function fixture(options = {}) {
 }
 const body = (message = 'Help me study', fields = {}) =>
   JSON.stringify({ message, language: 'en', consent: true, ...fields });
-async function ask(fx, data, token = 'msr_valid', providerNotice) {
+const currentNotice = 'assistant-privacy-v1';
+async function ask(fx, data, token = 'msr_valid', providerNotice = currentNotice) {
   return fetch(fx.url + '/v1/assistant/ask', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token,
-      ...(providerNotice === undefined ? {} : { 'X-Masari-Provider-Notice': providerNotice }) },
+      ...(providerNotice === null ? {} : { 'X-Masari-Provider-Notice': providerNotice }) },
     body: data,
   });
 }
@@ -69,7 +70,7 @@ test('limits quota by verified Oracle account', async () => {
   } finally { await fx.close(); }
 });
 test('does not expose upstream errors or credentials', async () => {
-  const fx = await fixture({ complete: async () => { throw new Error('TOKENROUTER_API_KEY=SECRET'); } });
+  const fx = await fixture({ complete: async () => { throw new Error('GROQ_API_KEY=SECRET'); } });
   try {
     const response = await ask(fx, body('Help'));
     assert.equal(response.status, 502);
@@ -93,7 +94,7 @@ test('denies requests when PostgreSQL quota is unavailable', async () => {
     assert.equal(fx.calls.length, 0);
   } finally { await fx.close(); }
 });
-test('enforces shared quota rejections before contacting TokenRouter', async () => {
+test('enforces shared quota rejections before contacting Groq', async () => {
   const fx = await fixture({ reserveQuota: async () => {
     throw Object.assign(new Error('limited'), { code: 'ai_quota_exceeded' });
   } });
@@ -133,80 +134,91 @@ test('rejects invalid, oversized and credential-bearing history', async () => {
   } finally { await fx.close(); }
 });
 
-test('Groq 429 fallback uses one admitted slot and durable quota reservation, preserving the app response', async () => {
+test('Groq 429 returns unavailable after one admitted slot and one durable quota reservation', async () => {
   let unblock, announce;
-  const fallbackInFlight = new Promise(resolve => { announce = resolve; });
+  const inFlight = new Promise(resolve => { announce = resolve; });
   const calls = [], reservations = [];
   const fx = await fixture({
     maxParallel: 1,
     reserveQuota: async input => { reservations.push(input); },
     complete: createCompletion({
-      tokenRouterKey: 'test-primary-key', groq: { apiKey: 'test-groq-key', model: 'openai/gpt-oss-120b' },
+      groq: { apiKey: 'test-groq-key', model: 'openai/gpt-oss-120b' },
       fetchImpl: async (url, request) => {
         calls.push([new URL(url).hostname, JSON.parse(request.body).model]);
-        if (calls.length === 1) return new Response(null, { status: 429 });
         return new Promise(resolve => {
-          unblock = () => resolve(Response.json({ choices: [{ message: { content: 'Recovered' } }] }));
+          unblock = () => resolve(new Response(null, { status: 429 }));
           announce();
         });
       },
     }),
   });
-  const pending = ask(fx, body('Synthetic question'), 'msr_valid', 'assistant-privacy-v1');
+  const pending = ask(fx, body('Synthetic question'));
   try {
-    await fallbackInFlight;
+    await inFlight;
     const busy = await ask(fx, body('Other question'));
     assert.equal(busy.status, 503);
     assert.deepEqual(await busy.json(), { error: 'busy_retry_later' });
     unblock();
-    const success = await pending;
-    assert.equal(success.status, 200);
-    assert.deepEqual(await success.json(), { answer: 'Recovered' });
+    const failed = await pending;
+    assert.equal(failed.status, 502);
+    assert.deepEqual(await failed.json(), { error: 'model_unavailable' });
     assert.equal(reservations.length, 1);
-    assert.deepEqual(calls, [
-      ['api.groq.com', 'openai/gpt-oss-120b'],
-      ['api.tokenrouter.com', 'deepseek/deepseek-v4.1-flash-1214-free'],
-    ]);
+    assert.deepEqual(calls, [['api.groq.com', 'openai/gpt-oss-120b']]);
   } finally { unblock?.(); await fx.close(); }
 });
 
-test('legacy and unknown notice revisions stay on TokenRouter even with Groq enabled', async () => {
-  const calls = [];
-  const fx = await fixture({ complete: createCompletion({
-    tokenRouterKey: 'test-primary-key', groq: { apiKey: 'test-groq-key', model: 'openai/gpt-oss-120b' },
-    fetchImpl: async (url, request) => {
-      calls.push([new URL(url).hostname, JSON.parse(request.body).model]);
-      return Response.json({ choices: [{ message: { content: 'Legacy answer' } }] });
-    },
-  }) });
+test('legacy, wrong-revision, other-account and unacknowledged clients contact no provider and reserve no quota', async () => {
+  const lookups = [], reservations = [];
+  const fx = await fixture({
+    maxPerMinute: 1,
+    hasAssistantPrivacyAck: async id => { lookups.push(id); return id === 'account-1'; },
+    reserveQuota: async input => { reservations.push(input); },
+  });
   try {
-    for (const providerNotice of [undefined, 'groq-primary-v0', 'true', 'assistant-privacy-v1']) {
-      const result = await ask(fx, body('Synthetic question'), 'msr_valid', providerNotice);
-      assert.equal(result.status, 200);
-      assert.deepEqual(await result.json(), { answer: 'Legacy answer' });
+    for (const [token, revision] of [
+      ['msr_valid', null], ['msr_valid', 'groq-primary-v0'],
+      ['msr_valid', 'true'], ['msr_other', currentNotice],
+    ]) {
+      const refused = await ask(fx, body('Synthetic question'), token, revision);
+      assert.equal(refused.status, 502);
+      assert.deepEqual(await refused.json(), { error: 'model_unavailable' });
     }
-    const other = await ask(fx, body('Synthetic question'), 'msr_other', 'assistant-privacy-v1');
-    assert.equal(other.status, 200);
-    const free = ['api.tokenrouter.com', 'deepseek/deepseek-v4.1-flash-1214-free'];
-    assert.deepEqual(calls, [free, free, free, ['api.groq.com', 'openai/gpt-oss-120b'], free]);
+    assert.deepEqual(lookups, ['account-2']);
+    assert.equal(fx.calls.length, 0);
+    assert.equal(reservations.length, 0);
+    assert.equal((await ask(fx, body('Accepted account'))).status, 200);
+    assert.equal(fx.calls.length, 1);
+    assert.equal(reservations.length, 1);
   } finally { await fx.close(); }
 });
 
-test('notice lookup failures do not send anything to Groq', async () => {
-  const calls = [];
-  const fx = await fixture({ hasAssistantPrivacyAck: async () => { throw new Error('private'); },
-    complete: createCompletion({
-      tokenRouterKey: 'test-primary-key', groq: { apiKey: 'test-groq-key', model: 'openai/gpt-oss-120b' },
-      fetchImpl: async url => {
-        calls.push(new URL(url).hostname);
-        return Response.json({ choices: [{ message: { content: 'Synthetic answer' } }] });
-      },
-    }),
-  });
+test('disabled Groq, notice lookup failures and non-boolean results fail before quota/provider', async () => {
+  for (const hasAssistantPrivacyAck of [undefined, async () => { throw new Error('private'); }, async () => 1]) {
+    const fx = await fixture({ hasAssistantPrivacyAck, reserveQuota: () => assert.fail('unexpected quota reservation') });
+    try {
+      const response = await ask(fx, body());
+      assert.equal(response.status, 502);
+      assert.deepEqual(await response.json(), { error: 'model_unavailable' });
+      assert.equal(fx.calls.length, 0);
+    } finally { await fx.close(); }
+  }
+});
+
+test('simultaneous notice lookups do not bypass per-account admission quota', async () => {
+  let release, ready;
+  const wait = new Promise(resolve => { release = resolve; });
+  const reached = new Promise(resolve => { ready = resolve; });
+  let lookups = 0;
+  const fx = await fixture({ maxPerMinute: 1, hasAssistantPrivacyAck: async () => {
+    if (++lookups === 2) ready();
+    await wait; return true;
+  } });
   try {
-    assert.equal((await ask(fx, body(), 'msr_valid', 'assistant-privacy-v1')).status, 200);
-    assert.deepEqual(calls, ['api.tokenrouter.com']);
-  } finally { await fx.close(); }
+    const requests = [ask(fx, body('First')), ask(fx, body('Second'))];
+    await reached; release();
+    assert.deepEqual((await Promise.all(requests)).map(r => r.status).sort(), [200, 429]);
+    assert.equal(fx.calls.length, 1);
+  } finally { release(); await fx.close(); }
 });
 
 test('the HTTP boundary cancels the active provider when its peer disconnects', async () => {
@@ -222,7 +234,7 @@ test('the HTTP boundary cancels the active provider when its peer disconnects', 
   const client = new AbortController();
   const pending = fetch(fx.url + '/v1/assistant/ask', {
     method: 'POST', signal: client.signal,
-    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer msr_valid' },
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer msr_valid', 'X-Masari-Provider-Notice': currentNotice },
     body: body(),
   });
   try {
@@ -234,21 +246,21 @@ test('the HTTP boundary cancels the active provider when its peer disconnects', 
 });
 
 
-test('returns the existing 502 contract if both providers fail', async () => {
-  for (const [fallback, expected] of [
-    [new Response('private provider error', { status: 429 }), 'model_unavailable'],
+test('retains the existing unavailable and empty-response contracts', async () => {
+  for (const [providerReply, expected] of [
+    [new Response('private provider error', { status: 503 }), 'model_unavailable'],
     [Response.json({ choices: [{ message: { content: '   ' } }] }), 'empty_model_response'],
   ]) {
     let attempts = 0;
     const fx = await fixture({ complete: createCompletion({
-      tokenRouterKey: 'test-primary-key', groq: { apiKey: 'test-groq-key', model: 'openai/gpt-oss-120b' },
-      fetchImpl: async () => ++attempts === 1 ? new Response(null, { status: 502 }) : fallback,
+      groq: { apiKey: 'test-groq-key', model: 'openai/gpt-oss-120b' },
+      fetchImpl: async () => { attempts++; return providerReply; },
     }) });
     try {
-      const result = await ask(fx, body('Synthetic question'), 'msr_valid', 'assistant-privacy-v1');
+      const result = await ask(fx, body('Synthetic question'));
       assert.equal(result.status, 502);
       assert.deepEqual(await result.json(), { error: expected });
-      assert.equal(attempts, 2);
+      assert.equal(attempts, 1);
     } finally { await fx.close(); }
   }
 });

@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../services/ai_assistant_client.dart';
 import '../services/oracle_ai_session_store.dart';
 import '../services/oracle_account_client.dart';
+import '../services/oracle_account_session_store.dart';
 import '../services/assistant_conversation_repository.dart';
 import 'masari_assistant_composer.dart';
+import 'masari_assistant_privacy_notice.dart';
 import 'masari_chat_message_bubble.dart';
 import 'oracle_ai_pairing_screen.dart';
 
@@ -23,12 +26,16 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
     with WidgetsBindingObserver {
   final _question = TextEditingController();
   final _client = AiAssistantClient();
+  final _privacyAccount = OracleAccountClient();
   final _chatScrollController = ScrollController();
   late final AssistantConversationRepository _conversations;
   String? _activeConversationId;
   List<AssistantConversation> _conversationList = [];
   bool _conversationSyncing = false;
   bool _loading = false;
+  bool _unpairedPreviewPrivacyAccepted = false;
+  bool _checkingPrivacy = false;
+  bool _privacyDialogOpen = false;
   String? _pendingQuestion;
   final List<({String question, String answer})> _history = [];
   String? _error;
@@ -407,14 +414,132 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
     _question.dispose();
     _chatScrollController.dispose();
     _client.dispose();
+    _privacyAccount.dispose();
     _conversations.dispose();
     super.dispose();
   }
 
+  Future<void> _openPrivacyNotice(BuildContext context) async {
+    final url = Uri.https(
+      'github.com',
+      '/MohammedEmad333/masari/blob/main/docs/STUDY_ASSISTANT_PRIVACY.md',
+    );
+    try {
+      if (await launchUrl(url, mode: LaunchMode.externalApplication)) return;
+    } catch (_) {
+      // Leave the confirmation open if no browser is available.
+    }
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          t('Could not open the privacy notice.', 'تعذّر فتح إشعار الخصوصية.'),
+        ),
+      ),
+    );
+  }
+
+  Future<bool> _confirmPrivacyNotice() async {
+    if (_privacyDialogOpen) return false;
+    _privacyDialogOpen = true;
+    try {
+      return await showDialog<bool>(
+            context: context,
+            builder: (context) => AlertDialog(
+              scrollable: true,
+              contentPadding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  MasariAssistantPrivacyNotice(arabic: widget.arabic),
+                  TextButton(
+                    onPressed: () => _openPrivacyNotice(context),
+                    child: Text(t('Privacy notice', 'إشعار الخصوصية')),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(false),
+                  child: Text(t('Cancel', 'إلغاء')),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.of(context).pop(true),
+                  child: Text(t('Agree and send', 'أوافق وأرسل')),
+                ),
+              ],
+            ),
+          ) ??
+          false;
+    } finally {
+      _privacyDialogOpen = false;
+    }
+  }
+
   Future<void> _ask() async {
     final question = _question.text.trim();
-    if (_loading || question.isEmpty) return;
+    if (_loading || _checkingPrivacy || question.isEmpty) return;
     FocusScope.of(context).unfocus();
+    OracleAccountSession? session;
+    _checkingPrivacy = true;
+    try {
+      if (OracleAccountClient.enabled) {
+        session = await _privacyAccount.ensureValidSession();
+        if (!mounted) return;
+        if (session == null) {
+          setState(() => _error = _message('sign_in_required'));
+          return;
+        }
+        if (_conversations.accountId != null &&
+            _conversations.accountId != session.accountId) {
+          setState(
+            () => _error = t(
+              'Your account changed. Reopen Study Assistant before sending.',
+              'تغيّر حسابك. أعد فتح المساعد الدراسي قبل الإرسال.',
+            ),
+          );
+          return;
+        }
+        final accepted = await _privacyAccount.assistantPrivacyAccepted(
+          session,
+        );
+        if (!mounted) return;
+        if (!accepted) {
+          if (!await _confirmPrivacyNotice() || !mounted) return;
+          await _privacyAccount.acceptAssistantPrivacy(session);
+        }
+        if (!await _privacyAccount.isCurrent(session)) return;
+      } else if (!_unpairedPreviewPrivacyAccepted) {
+        // Non-production pairing builds do not have the Oracle Accounts API.
+        if (!await _confirmPrivacyNotice() || !mounted) return;
+        _unpairedPreviewPrivacyAccepted = true;
+      }
+    } on OracleAccountSessionUnavailable {
+      if (mounted) setState(() => _error = _message('sign_in_required'));
+      return;
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _error = t(
+            'Could not check the privacy confirmation. Your draft was not sent.',
+            'تعذّر التحقق من تأكيد الخصوصية. لم تُرسل مسودّتك.',
+          ),
+        );
+      }
+      return;
+    } finally {
+      _checkingPrivacy = false;
+    }
+    if (!mounted || _loading) return;
+    final acknowledgedSession = session;
+    Future<OracleAiSession?> stillCurrentSession() async {
+      return acknowledgedSession != null &&
+              await _privacyAccount.isCurrent(acknowledgedSession)
+          ? acknowledgedSession
+          : null;
+    }
+
     setState(() {
       _loading = true;
       _pendingQuestion = question;
@@ -430,6 +555,10 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
         }
       }
       if (OracleAccountClient.enabled && _conversations.accountId != null) {
+        if (_conversations.accountId != acknowledgedSession?.accountId ||
+            !await _privacyAccount.isCurrent(acknowledgedSession!)) {
+          throw const AiAssistantException('sign_in_required');
+        }
         if (_activeConversationId == null) {
           final created = await _conversations.create(arabic: widget.arabic);
           _activeConversationId = created.id;
@@ -463,6 +592,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
         final answer = await _client.ask(
           message: question,
           language: widget.arabic ? 'ar' : 'en',
+          acknowledgedAccountSession: stillCurrentSession,
           history: contextMessages,
         );
         await _conversations.addMessage(id, 'assistant', answer);
@@ -484,6 +614,9 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
         final answer = await _client.ask(
           message: question,
           language: widget.arabic ? 'ar' : 'en',
+          acknowledgedAccountSession: acknowledgedSession == null
+              ? null
+              : stillCurrentSession,
         );
         if (mounted) {
           setState(() {

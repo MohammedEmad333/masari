@@ -8,13 +8,13 @@ runtime dependency.
 
 - Node.js 22+
 - Masari PostgreSQL database, shared with the Oracle accounts API
-- TokenRouter API key supplied through a protected server-side secret file
+- Groq Free key supplied through a protected server-side secret file only when AI is enabled
 - Google OAuth Web client ID configured on the standalone Oracle accounts API
 - HTTPS reverse proxy for public traffic
 
 The Android application sends a user question only after an explicit send
 action. The AI proxy verifies the opaque Oracle bearer against PostgreSQL,
-reserves a per-account and global quota in PostgreSQL, then calls the configured model provider.
+checks the account’s current privacy acknowledgment, reserves quota in PostgreSQL, then calls Groq.
 It never reads Moodle links, calendar data or local task records.
 
 ## Oracle deployment
@@ -66,7 +66,7 @@ See [ADR 0003](../../docs/adr/0003-rotating-oracle-refresh-sessions.md).
 
 The PostgreSQL quota engine atomically enforces per-minute, per-day and global
 request caps across proxy instances. These are request limits, not provider
-billing limits. Configure TokenRouter spending controls separately.
+billing limits. Keep the Groq project on the Free plan with no paid billing.
 
 The server does not log prompts, bearer tokens or upstream response bodies.
 The provider receives the submitted question, language-specific system
@@ -75,27 +75,19 @@ that chat. Oracle sessions and account identifiers are never forwarded. The
 app rejects obvious URLs and credential-bearing text before sending; this
 is defence in depth, not a guarantee that every private detail can be detected.
 
-The default is TokenRouter only. When explicitly enabled, Groq receives an
-admitted request first only if it carries the current app notice revision and
-the authenticated account has a saved acknowledgment of that same revision.
-Legacy, missing, unknown and unacknowledged revisions go to TokenRouter only.
-On a network error, timeout, Groq HTTP 408, 429 or 5xx, or an unusable success
-response, TokenRouter can receive the same data in one fallback attempt. The
-proxy never tries both providers for local auth, validation, quota or capacity
-rejections, explicit provider refusals, or other provider 4xx responses. A
-TokenRouter 429 is terminal and remains an upstream failure in the app, not
-a Masari account-quota error. The Free-plan cap can increase how often
-TokenRouter is called; the proxy does not retry Groq or wait for a rate reset.
+Groq is the only model provider in this build. With Groq off, or with no
+matching current client notice and saved account acknowledgment, the assistant
+returns unavailable without contacting any provider or reserving quota.
+The same account can reuse its existing acknowledgment of the notice;
+older builds cannot send text to Groq. Groq rates, outages, timeouts and
+invalid replies do not trigger another provider or a retry. Provider rate
+limits remain separate from Masari account quota limits.
 
-With Groq enabled, the provider budget is 23 seconds from the start of request
-admission, with up to 8 seconds for Groq and 15 for TokenRouter, each bounded
-by the remaining time. The chain uses the original request's quota reservation
-and returns the same response shape. Each provider's usage is independent;
-a timed-out request can still count. Logs contain provider name, outcome,
-HTTP status if available and latency, never request or response content. An additive Accounts migration stores only the accepted notice revision for
-each authenticated account. The rollout requires an approved notice-aware app
-build and reachable, separate privacy information. See [Groq primary rollout](ORACLE_DEPLOYMENT.md#optional-groq-primary)
-before turning it on.
+Groq gets up to 8 seconds within the existing 23-second admission budget.
+A timed-out request can still count toward Groq's free limits. Logs contain
+only the provider, outcome, HTTP status if available and latency. Before
+activation, verify the project's Free plan, inference Zero Data Retention,
+and end-to-end synthetic behavior. See [Groq-only rollout](ORACLE_DEPLOYMENT.md#groq-only-rollout).
 
 ## Verify
 

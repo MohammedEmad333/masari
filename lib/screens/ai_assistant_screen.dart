@@ -699,6 +699,66 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
       }
       if (result.status == 'cancelled') return;
       final message = switch (result.status) {
+        'unsupported_android' => t(
+          'On-device dictation requires Android 12 or newer. You can still type your message.',
+          'يتطلب الإملاء على الجهاز أندرويد 12 أو أحدث. يمكنك كتابة رسالتك.',
+        ),
+        'no_local_service' => t(
+          'Android does not offer an on-device speech service here. You can still type your message.',
+          'لا يوفّر أندرويد خدمة إملاء على الجهاز هنا. يمكنك كتابة رسالتك.',
+        ),
+        'permission_request_failed' => t(
+          'Android could not open microphone permission. You can still type your message.',
+          'تعذّر فتح إذن الميكروفون. يمكنك كتابة رسالتك.',
+        ),
+        'permission_focus_timeout' => t(
+          'Dictation did not resume after the microphone prompt. You can still type your message.',
+          'لم يُستأنف الإملاء بعد طلب إذن الميكروفون. يمكنك كتابة رسالتك.',
+        ),
+        'permission_or_policy' => t(
+          'Android did not allow the speech service to start. You can still type your message.',
+          'لم يسمح أندرويد ببدء خدمة الإملاء. يمكنك كتابة رسالتك.',
+        ),
+        'availability_failed' || 'recognizer_create_failed' => t(
+          'Masari could not open the on-device speech service. You can still type your message.',
+          'تعذّر فتح خدمة الإملاء على الجهاز. يمكنك كتابة رسالتك.',
+        ),
+        'recognizer_start_failed' => t(
+          'The on-device speech service did not start listening. You can still type your message.',
+          'لم تبدأ خدمة الإملاء على الجهاز بالاستماع. يمكنك كتابة رسالتك.',
+        ),
+        'recognizer_not_ready' => t(
+          'The on-device speech service did not become ready. You can still type your message.',
+          'لم تصبح خدمة الإملاء على الجهاز جاهزة. يمكنك كتابة رسالتك.',
+        ),
+        'service_disconnected' => t(
+          'Android disconnected the on-device speech service. You can still type your message.',
+          'قطع أندرويد الاتصال بخدمة الإملاء على الجهاز. يمكنك كتابة رسالتك.',
+        ),
+        'language_unavailable' => t(
+          'The local language model is not ready on this phone. You can still type your message.',
+          'نموذج اللغة المحلي غير جاهز على هذا الهاتف. يمكنك كتابة رسالتك.',
+        ),
+        'language_unsupported' => t(
+          'The on-device speech service does not support this language. You can still type your message.',
+          'خدمة الإملاء على الجهاز لا تدعم هذه اللغة. يمكنك كتابة رسالتك.',
+        ),
+        'audio_failed' => t(
+          'Android could not capture audio for dictation. You can still type your message.',
+          'تعذّر على أندرويد التقاط الصوت للإملاء. يمكنك كتابة رسالتك.',
+        ),
+        'busy' => t(
+          'Android dictation is busy. You can still type your message.',
+          'خدمة الإملاء مشغولة. يمكنك كتابة رسالتك.',
+        ),
+        'recognition_failed' => t(
+          'Dictation stopped after listening started. You can still type your message.',
+          'توقف الإملاء بعد بدء الاستماع. يمكنك كتابة رسالتك.',
+        ),
+        'bridge_unavailable' => t(
+          'Masari could not reach its dictation controls. You can still type your message.',
+          'تعذّر الوصول إلى أدوات الإملاء في مساري. يمكنك كتابة رسالتك.',
+        ),
         'permission_denied' => t(
           'Microphone access is off. You can still type your message.',
           'الوصول إلى الميكروفون غير مسموح. يمكنك كتابة رسالتك.',

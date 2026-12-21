@@ -19,10 +19,14 @@ import io.flutter.plugin.common.MethodChannel
 import java.util.Locale
 
 /** Never falls back to a network-capable recognizer or requests a language download. */
-internal class AssistantDictation(private val activity: Activity) : MethodChannel.MethodCallHandler {
+internal class AssistantDictation(
+    private val activity: Activity,
+    private val showPartial: (sessionId: Long, text: String) -> Unit,
+) : MethodChannel.MethodCallHandler {
     private val handler = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
     private var active: MethodChannel.Result? = null
+    private var previewSession: Long? = null
     private var locale = Locale.ENGLISH
     private var offeredTag: String? = null
     private var listeningLocale: Locale? = null
@@ -38,7 +42,12 @@ internal class AssistantDictation(private val activity: Activity) : MethodChanne
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
-            "start" -> start(call.argument<String>("language"), call.argument<String>("installedAlternative"), result)
+            "start" -> start(
+                call.argument<String>("language"),
+                call.argument<String>("installedAlternative"),
+                call.argument<Number>("previewSession")?.toLong(),
+                result,
+            )
             "cancel" -> {
                 cancel()
                 result.success(null)
@@ -47,7 +56,7 @@ internal class AssistantDictation(private val activity: Activity) : MethodChanne
         }
     }
 
-    private fun start(language: String?, alternative: String?, result: MethodChannel.Result) {
+    private fun start(language: String?, alternative: String?, preview: Long?, result: MethodChannel.Result) {
         val preflight = when {
             active != null || permissionPending -> "busy"
             activity.isFinishing -> "unavailable"
@@ -64,6 +73,7 @@ internal class AssistantDictation(private val activity: Activity) : MethodChanne
         }
         locale = if (language == "ar") Locale.forLanguageTag("ar") else Locale.ENGLISH
         offeredTag = alternative
+        previewSession = preview
         active = result
         if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             permissionPending = true
@@ -129,7 +139,13 @@ internal class AssistantDictation(private val activity: Activity) : MethodChanne
                 override fun onEndOfSpeech() {
                     if (recognizer === local) speechEnded = true
                 }
-                override fun onPartialResults(partialResults: Bundle?) = Unit
+                override fun onPartialResults(partialResults: Bundle?) {
+                    if (recognizer !== local) return
+                    val session = previewSession ?: return
+                    val text = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() } ?: return
+                    showPartial(session, text)
+                }
                 override fun onEvent(eventType: Int, params: Bundle?) = Unit
 
                 override fun onResults(results: Bundle?) {
@@ -156,11 +172,11 @@ internal class AssistantDictation(private val activity: Activity) : MethodChanne
         }
     }
 
-    private fun request(locale: Locale? = null) = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+    private fun request(locale: Locale? = null, partial: Boolean = false) = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
         putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
         if (locale != null) putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale.toLanguageTag())
         putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-        putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+        putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, partial)
         putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
     }
 
@@ -221,7 +237,7 @@ internal class AssistantDictation(private val activity: Activity) : MethodChanne
         listeningLocale = selected
         try {
             handler.postDelayed(timeout, 20_000)
-            local.startListening(request(selected))
+            local.startListening(request(selected, partial = previewSession != null))
         } catch (_: SecurityException) {
             finish("permission_or_policy", cancelRecognizer = true)
         } catch (_: RuntimeException) {
@@ -248,6 +264,7 @@ internal class AssistantDictation(private val activity: Activity) : MethodChanne
         val started = speechBegan
         val ended = speechEnded
         listeningLocale = null
+        previewSession = null
         speechBegan = false
         speechEnded = false
         offeredTag = null

@@ -79,10 +79,11 @@ class MainActivity : FlutterActivity() {
             }
         }
         val messenger = flutterEngine.dartExecutor.binaryMessenger
-        dictation = AssistantDictation(this)
-        dictationChannel = MethodChannel(messenger, "moodle_reminder/assistant_dictation").also {
-            it.setMethodCallHandler(dictation)
-        }
+        val channel = MethodChannel(messenger, "moodle_reminder/assistant_dictation")
+        dictationChannel = channel
+        dictation = AssistantDictation(this) { session, text ->
+            channel.invokeMethod("partial", mapOf("previewSession" to session, "text" to text))
+        }.also(channel::setMethodCallHandler)
         MethodChannel(
             messenger,
             "moodle_reminder/oracle_session_storage",

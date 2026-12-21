@@ -10,6 +10,14 @@ const _channel = MethodChannel('moodle_reminder/assistant_dictation');
 final _mic = find.byTooltip('Dictate message');
 final _stop = find.byTooltip('Cancel dictation');
 final _field = find.byType(TextField);
+Finder _iconButton(String tooltip) => find.byWidgetPredicate(
+  (widget) => widget is IconButton && widget.tooltip == tooltip,
+);
+
+final _bar = find.byKey(const ValueKey('assistant-message-bar'));
+
+Finder _inline(String text) =>
+    find.descendant(of: _bar, matching: find.text(text));
 
 void _bridge(Future<Object?> Function(MethodCall) call) {
   final messenger =
@@ -278,16 +286,26 @@ void main() {
       await tester.tap(_mic);
       await tester.pump();
       await partial(tester, session, 'how to');
-      expect(find.text('Dictation preview: how to'), findsOneWidget);
+      expect(_inline('how to'), findsOneWidget);
+      expect(
+        tester.getRect(_bar).contains(tester.getCenter(_inline('how to'))),
+        isTrue,
+      );
+      expect(find.text('Message…'), findsNothing);
+      expect(_stop, findsOneWidget);
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pumpAndSettle();
+      expect(find.byType(MasariAssistantPrivacyNotice), findsNothing);
       expect(_draft(tester), isEmpty);
       expect(find.byTooltip('Send message'), findsNothing);
       await partial(tester, session, 'how do I');
-      expect(find.text('Dictation preview: how to'), findsNothing);
-      expect(find.text('Dictation preview: how do I'), findsOneWidget);
+      expect(find.text('how to'), findsNothing);
+      expect(_inline('how do I'), findsOneWidget);
       pending.complete({'status': 'ok', 'text': 'How do I study?'});
       await tester.pumpAndSettle();
-      expect(find.textContaining('Dictation preview'), findsNothing);
+      expect(find.text('how do I'), findsNothing);
       expect(_draft(tester), 'How do I study?');
+      expect(find.byTooltip('Send message'), findsOneWidget);
       expect(find.byType(MasariAssistantPrivacyNotice), findsNothing);
       await tester.enterText(_field, 'Editable text');
       expect(_draft(tester), 'Editable text');
@@ -306,28 +324,109 @@ void main() {
         return sessions.length == 1 ? old.future : current.future;
       });
       await _show(tester);
+      await tester.enterText(_field, 'Original draft');
+      await tester.pumpAndSettle();
       await tester.tap(_mic);
       await tester.pump();
       await partial(tester, sessions.first, 'first preview');
+      expect(_inline('Original draft first preview'), findsOneWidget);
       await tester.tap(_stop);
       await tester.pumpAndSettle();
-      expect(find.textContaining('Dictation preview'), findsNothing);
+      expect(find.text('Original draft first preview'), findsNothing);
+      expect(_draft(tester), 'Original draft');
       await tester.tap(_mic);
       await tester.pump();
       await partial(tester, sessions.first, 'stale preview');
-      expect(find.textContaining('Dictation preview'), findsNothing);
+      expect(find.text('Original draft stale preview'), findsNothing);
       await partial(tester, sessions.last, 'current preview');
-      expect(find.text('Dictation preview: current preview'), findsOneWidget);
+      expect(_inline('Original draft current preview'), findsOneWidget);
       old.complete({'status': 'ok', 'text': 'old final'});
       await tester.pumpAndSettle();
-      expect(find.text('Dictation preview: current preview'), findsOneWidget);
+      expect(_inline('Original draft current preview'), findsOneWidget);
       current.complete({'status': 'speech_no_match'});
       await tester.pumpAndSettle();
-      expect(find.textContaining('Dictation preview'), findsNothing);
-      expect(_draft(tester), isEmpty);
+      expect(find.text('Original draft current preview'), findsNothing);
+      expect(_draft(tester), 'Original draft');
       expect(_mic, findsOneWidget);
     },
   );
+
+  for (final arabic in [false, true]) {
+    testWidgets('dictation appends to a typed or dictated draft ($arabic)', (
+      tester,
+    ) async {
+      final completions = <Completer<Object?>>[];
+      late int session;
+      _bridge((call) {
+        if (call.method != 'start') return Future.value(null);
+        session = call.arguments['previewSession'] as int;
+        final completion = Completer<Object?>();
+        completions.add(completion);
+        return completion.future;
+      });
+      final base = arabic ? 'اشرح لي ' : 'Help me ';
+      final first = arabic ? 'الدرس' : 'study';
+      final second = arabic ? 'اليوم' : 'today';
+      final mic = arabic ? find.byTooltip('إملاء الرسالة') : _mic;
+      final send = _iconButton(arabic ? 'إرسال الرسالة' : 'Send message');
+      await _show(tester, arabic: arabic);
+      await tester.enterText(_field, base);
+      await tester.pumpAndSettle();
+      for (final (draft, spoken, expected) in [
+        (base, first, '$base$first'),
+        ('$base$first', second, '$base$first $second'),
+      ]) {
+        expect(mic, findsOneWidget);
+        expect(tester.widget<IconButton>(send).onPressed, isNotNull);
+        await tester.tap(mic);
+        await tester.pump();
+        await partial(tester, session, spoken);
+        expect(_inline(expected), findsOneWidget);
+        expect(_draft(tester), draft);
+        expect(tester.widget<IconButton>(send).onPressed, isNull);
+        await tester.testTextInput.receiveAction(TextInputAction.send);
+        await tester.pumpAndSettle();
+        expect(find.byType(MasariAssistantPrivacyNotice), findsNothing);
+        completions.last.complete({'status': 'ok', 'text': spoken});
+        await tester.pumpAndSettle();
+        expect(_draft(tester), expected);
+        expect(tester.widget<IconButton>(send).onPressed, isNotNull);
+        expect(find.byType(MasariAssistantPrivacyNotice), findsNothing);
+      }
+      await tester.tap(send);
+      await tester.pumpAndSettle();
+      expect(find.byType(MasariAssistantPrivacyNotice), findsOneWidget);
+    });
+  }
+
+  testWidgets('dictation uses remaining graphemes and never trims the draft', (
+    tester,
+  ) async {
+    final pending = Completer<Object?>();
+    late int session;
+    _bridge((call) {
+      session = call.arguments['previewSession'] as int;
+      return pending.future;
+    });
+    final original = List.filled(498, 'a').join();
+    const family = '👩‍👧‍👦';
+    await _show(tester);
+    await tester.enterText(_field, original);
+    await tester.pumpAndSettle();
+    await tester.tap(_mic);
+    await tester.pump();
+    await partial(tester, session, '$family and more');
+    expect(_inline('$original $family'), findsOneWidget);
+    expect(_draft(tester), original);
+    pending.complete({'status': 'ok', 'text': '$family and more'});
+    await tester.pumpAndSettle();
+    expect(_draft(tester), '$original $family');
+    expect(
+      tester.widget<IconButton>(_iconButton('Dictate message')).onPressed,
+      isNull,
+    );
+    expect(find.byTooltip('Send message'), findsOneWidget);
+  });
 
   for (final action in ['cancel', 'type', 'background', 'drawer', 'route']) {
     testWidgets('$action cancels and discards a delayed result', (
@@ -335,9 +434,12 @@ void main() {
     ) async {
       final events = <String>[];
       final pending = Completer<Object?>();
+      late int session;
       _bridge((call) {
         events.add(call.method);
-        return call.method == 'start' ? pending.future : Future.value(null);
+        if (call.method != 'start') return Future.value(null);
+        session = call.arguments['previewSession'] as int;
+        return pending.future;
       });
       if (action == 'background') {
         tester.binding.handleAppLifecycleStateChanged(
@@ -347,6 +449,8 @@ void main() {
       await _show(tester);
       await tester.tap(_mic);
       await tester.pump();
+      await partial(tester, session, 'Provisional words');
+      expect(_inline('Provisional words'), findsOneWidget);
       switch (action) {
         case 'cancel':
           await tester.tap(_stop);
@@ -391,6 +495,7 @@ void main() {
       }
       await tester.pumpAndSettle();
       expect(_draft(tester), action == 'type' ? 'Keep my text' : '');
+      expect(find.text('Provisional words'), findsNothing);
       expect(find.byType(MasariAssistantPrivacyNotice), findsNothing);
     });
   }

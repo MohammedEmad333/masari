@@ -36,7 +36,8 @@ class AiAssistantScreen extends StatefulWidget {
 class _AiAssistantScreenState extends State<AiAssistantScreen>
     with WidgetsBindingObserver {
   final _question = TextEditingController();
-  final _dictation = const AssistantDictation();
+  final _dictation = AssistantDictation();
+  String? _dictationPreview;
   int _dictationGeneration = 0;
   bool _dictating = false;
   String? _dictationDraft;
@@ -639,6 +640,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
     _dictationGeneration++;
     if (!_dictating) return;
     _dictationDraft = null;
+    _dictationPreview = null;
     if (notify && mounted) {
       setState(() => _dictating = false);
     } else {
@@ -666,6 +668,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
     final chatId = _activeConversationId;
     final draft = _question.text;
     final arabic = widget.arabic;
+    var previewRevision = 0;
     _dictationDraft = draft;
     setState(() => _dictating = true);
     bool canApply() =>
@@ -686,6 +689,18 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
       final result = await _dictation.start(
         arabic: arabic,
         installedAlternative: installedAlternative,
+        onPartial: (hypothesis) async {
+          if (!_dictating || !canApply()) return;
+          final revision = ++previewRevision;
+          if (_accountsEnabled &&
+              await _privacyAccount.storedAccountId() != accountId) {
+            return;
+          }
+          if (!_dictating || !canApply() || revision != previewRevision) return;
+          final preview = hypothesis.trim().characters.take(500).toString();
+          if (preview.isEmpty || preview == _dictationPreview) return;
+          setState(() => _dictationPreview = preview);
+        },
       );
       if (!canApply()) return;
       if (_accountsEnabled &&
@@ -697,6 +712,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
         final text = result.text?.trim().characters.take(500).toString();
         if (text != null && text.isNotEmpty) {
           _dictationDraft = null;
+          _dictationPreview = null;
           setState(() => _dictating = false);
           _question.value = TextEditingValue(
             text: text,
@@ -859,6 +875,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
     } finally {
       if (mounted && generation == _dictationGeneration && _dictating) {
         _dictationDraft = null;
+        _dictationPreview = null;
         setState(() => _dictating = false);
       }
     }
@@ -1316,6 +1333,19 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
                 ],
               ),
             ),
+            if (_dictationPreview case final preview? when _dictating)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(
+                    '${t('Dictation preview', 'معاينة الإملاء')}: $preview',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
+              ),
             MasariAssistantComposer(
               controller: _question,
               arabic: widget.arabic,

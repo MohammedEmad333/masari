@@ -1,4 +1,24 @@
+import 'package:flutter/material.dart' show StringCharacters;
 import 'package:flutter/services.dart';
+
+/// Build live and final text identically without changing the existing draft.
+abstract final class AssistantDraft {
+  static const maxLength = 500;
+
+  static String _dictationPrefix(String draft) =>
+      draft.isNotEmpty && draft.trimRight() == draft ? '$draft ' : draft;
+
+  static bool canAppendDictation(String draft) =>
+      _dictationPrefix(draft).characters.length < maxLength;
+
+  static String? appendDictation(String draft, String spoken) {
+    final prefix = _dictationPrefix(draft);
+    final room = maxLength - prefix.characters.length;
+    final transcript = spoken.trim();
+    if (room <= 0 || transcript.isEmpty) return null;
+    return '$prefix${transcript.characters.take(room)}';
+  }
+}
 
 typedef DictationResult = ({
   String status,

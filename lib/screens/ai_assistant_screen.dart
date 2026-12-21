@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../services/ai_assistant_client.dart';
+import '../services/assistant_dictation.dart';
 import '../services/oracle_ai_session_store.dart';
 import '../services/oracle_account_client.dart';
 import '../services/oracle_account_session_store.dart';
@@ -13,10 +16,18 @@ import 'oracle_ai_pairing_screen.dart';
 
 /// Text-only AI chat. Sending happens only when the user taps Ask AI.
 class AiAssistantScreen extends StatefulWidget {
-  const AiAssistantScreen({super.key, required this.arabic, this.openAccount});
+  const AiAssistantScreen({
+    super.key,
+    required this.arabic,
+    this.openAccount,
+    this.accountClient,
+    this.conversationStore,
+  });
 
   final bool arabic;
   final Future<void> Function()? openAccount;
+  final OracleAccountClient? accountClient;
+  final AssistantConversationLocalStore? conversationStore;
 
   @override
   State<AiAssistantScreen> createState() => _AiAssistantScreenState();
@@ -25,13 +36,22 @@ class AiAssistantScreen extends StatefulWidget {
 class _AiAssistantScreenState extends State<AiAssistantScreen>
     with WidgetsBindingObserver {
   final _question = TextEditingController();
+  final _dictation = const AssistantDictation();
+  int _dictationGeneration = 0;
+  bool _dictating = false;
+  String? _dictationDraft;
   final _client = AiAssistantClient();
-  final _privacyAccount = OracleAccountClient();
+  late final OracleAccountClient _privacyAccount;
   final _chatScrollController = ScrollController();
   late final AssistantConversationRepository _conversations;
   String? _activeConversationId;
   List<AssistantConversation> _conversationList = [];
   bool _conversationSyncing = false;
+  late bool _historyLoading;
+  bool _checkingHistoryAccount = false;
+  bool _historyUnavailable = false;
+  int _historyGeneration = 0;
+  String? _historyAccountId;
   bool _loading = false;
   bool _unpairedPreviewPrivacyAccepted = false;
   bool _checkingPrivacy = false;
@@ -41,46 +61,158 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
   String? _error;
   bool _oracleConnected = false;
 
+  bool get _accountsEnabled =>
+      widget.accountClient != null || OracleAccountClient.enabled;
+  bool get _historyBusy => _historyLoading || _checkingHistoryAccount;
+
   @override
   void initState() {
     super.initState();
-    _conversations = AssistantConversationRepository();
+    _privacyAccount = widget.accountClient ?? OracleAccountClient();
+    _conversations = AssistantConversationRepository(
+      account: _privacyAccount,
+      local: widget.conversationStore,
+    );
+    _historyLoading = _accountsEnabled;
     WidgetsBinding.instance.addObserver(this);
-    _initializeConversations();
+    _question.addListener(_onDraftChanged);
+    unawaited(_initializeConversations());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (ModalRoute.isCurrentOf(context) == false) {
+      _cancelDictation(notify: false);
+    }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _syncConversations();
+    // The permission dialog can briefly make the app inactive. Cancel on a
+    // real background transition, not just that permission prompt.
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      _cancelDictation();
+    }
+    if (state == AppLifecycleState.resumed && _accountsEnabled) {
+      unawaited(_resumeConversations());
+    }
+  }
+
+  bool _currentHistoryLoad(int generation) =>
+      mounted && generation == _historyGeneration;
+
+  Future<void> _resumeConversations() async {
+    if (_checkingHistoryAccount) return;
+    final generation = _historyGeneration;
+    setState(() => _checkingHistoryAccount = true);
+    final accountId = await _privacyAccount.storedAccountId();
+    if (!_currentHistoryLoad(generation)) return;
+    if (accountId != _historyAccountId) {
+      await _initializeConversations();
+      return;
+    }
+    setState(() => _checkingHistoryAccount = false);
+    await _syncConversations();
+  }
+
+  // Recheck identity after reading the archive or waiting on the network. A
+  // delayed response for a previous account must never be applied to the UI.
+  Future<bool> _canDisplayHistory(int generation, String accountId) async {
+    if (!_currentHistoryLoad(generation)) return false;
+    final currentAccountId = await _privacyAccount.storedAccountId();
+    if (!_currentHistoryLoad(generation)) return false;
+    if (currentAccountId != accountId) {
+      unawaited(_initializeConversations());
+      return false;
+    }
+    return _conversations.accountId == accountId;
   }
 
   Future<void> _initializeConversations() async {
-    await _refreshConnection();
-    if (!OracleAccountClient.enabled) return;
+    if (!_accountsEnabled) {
+      await _refreshConnection();
+      return;
+    }
+    _cancelDictation();
+    final generation = ++_historyGeneration;
+    setState(() {
+      _historyLoading = true;
+      _checkingHistoryAccount = false;
+      _historyUnavailable = false;
+      _conversationSyncing = false;
+    });
     try {
-      // Local history is available with the stored account identity even when
-      // the access token is expired or the device is currently offline.
-      await _conversations.openForSignedInAccount();
-      if (_oracleConnected) {
-        try {
-          await _syncConversations();
-        } catch (_) {
-          // Keep the encrypted local archive usable while offline.
-        }
-      }
-      if (!mounted) return;
-      final items = _conversations.conversations;
+      final connected = _privacyAccount.hasStoredSession();
+      final accountId = await _privacyAccount.storedAccountId();
+      final canSync = await connected;
+      if (!_currentHistoryLoad(generation)) return;
       setState(() {
-        _conversationList = items;
-        if (items.isNotEmpty) {
-          _activeConversationId = items.first.id;
-          _history
-            ..clear()
-            ..addAll(_pairs(items.first));
+        _oracleConnected = canSync;
+        if (_historyAccountId != accountId) {
+          _conversationList = [];
+          _activeConversationId = null;
+          _history.clear();
+          _pendingQuestion = null;
+          _error = null;
+          _loading = false;
+          if (_historyAccountId != null) _question.clear();
+          _historyAccountId = accountId;
         }
       });
-      _scrollToBottom();
-    } catch (_) {}
+      if (accountId == null) return;
+
+      // Show the current account's encrypted local history before any network
+      // request. An expired token does not prevent reading an offline archive.
+      await _conversations.openForSignedInAccount();
+      if (!await _canDisplayHistory(generation, accountId) ||
+          !_currentHistoryLoad(generation)) {
+        return;
+      }
+      _showConversations(loadingIfEmpty: canSync, selectLatest: true);
+      if (canSync) await _syncConversations();
+    } catch (_) {
+      if (_currentHistoryLoad(generation) && _history.isEmpty) {
+        setState(() => _historyUnavailable = true);
+      }
+    } finally {
+      if (_currentHistoryLoad(generation)) {
+        setState(() => _historyLoading = false);
+      }
+    }
+  }
+
+  void _showConversations({
+    bool loadingIfEmpty = false,
+    bool selectLatest = false,
+  }) {
+    final items = _conversations.conversations;
+    AssistantConversation? active = selectLatest ? items.firstOrNull : null;
+    for (final item in items) {
+      if (item.id == _activeConversationId) {
+        active = item;
+        break;
+      }
+    }
+    final history = active == null
+        ? <({String question, String answer})>[]
+        : _pairs(active);
+    final shouldScroll =
+        _activeConversationId != active?.id ||
+        !_chatScrollController.hasClients ||
+        _chatScrollController.position.extentAfter <= 32;
+    setState(() {
+      _conversationList = items;
+      _activeConversationId = active?.id;
+      _history
+        ..clear()
+        ..addAll(history);
+      _historyLoading = loadingIfEmpty && _history.isEmpty;
+      _historyUnavailable = false;
+    });
+    if (shouldScroll) _scrollToBottom();
   }
 
   List<({String question, String answer})> _pairs(AssistantConversation item) {
@@ -150,37 +282,42 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
   }
 
   Future<void> _syncConversations() async {
-    if (!OracleAccountClient.enabled ||
+    final accountId = _historyAccountId;
+    if (!_accountsEnabled ||
         _conversationSyncing ||
-        !_oracleConnected) {
+        !_oracleConnected ||
+        accountId == null ||
+        _conversations.accountId != accountId) {
       return;
     }
-    _conversationSyncing = true;
+    final generation = _historyGeneration;
+    setState(() => _conversationSyncing = true);
     try {
       await _conversations.synchronize();
-      if (!mounted) return;
-      final items = _conversations.conversations;
-      setState(() {
-        _conversationList = items;
-        if (_activeConversationId != null) {
-          final matches = items.where((v) => v.id == _activeConversationId);
-          if (matches.isNotEmpty) {
-            _history
-              ..clear()
-              ..addAll(_pairs(matches.first));
-          }
-        }
-      });
-      _scrollToBottom();
+      if (!await _canDisplayHistory(generation, accountId) ||
+          !_currentHistoryLoad(generation)) {
+        return;
+      }
+      _showConversations(selectLatest: _historyLoading);
     } catch (_) {
       // Offline edits remain queued in the encrypted local archive.
+      if (await _canDisplayHistory(generation, accountId) &&
+          _currentHistoryLoad(generation) &&
+          _historyLoading) {
+        setState(() => _historyUnavailable = true);
+      }
     } finally {
-      _conversationSyncing = false;
+      if (_currentHistoryLoad(generation)) {
+        setState(() => _conversationSyncing = false);
+      }
     }
   }
 
   Future<void> _newConversation() async {
-    if (!OracleAccountClient.enabled) {
+    if (_historyBusy) return;
+    _cancelDictation();
+    final generation = _historyGeneration;
+    if (!_accountsEnabled) {
       setState(() {
         _activeConversationId = null;
         _history.clear();
@@ -192,7 +329,11 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
     }
     try {
       final item = await _conversations.create(arabic: widget.arabic);
-      if (!mounted) return;
+      final accountId = _historyAccountId;
+      if (accountId == null ||
+          !await _canDisplayHistory(generation, accountId)) {
+        return;
+      }
       setState(() {
         _conversationList = _conversations.conversations;
         _activeConversationId = item.id;
@@ -216,16 +357,15 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
     } catch (_) {
       if (mounted) {
         setState(
-          () => _error = t(
-            'Unable to create conversation.',
-            'تعذّر إنشاء المحادثة.',
-          ),
+          () => _error = t('Unable to create chat.', 'تعذّر إنشاء الدردشة.'),
         );
       }
     }
   }
 
   void _selectConversation(AssistantConversation item) {
+    if (_historyBusy) return;
+    _cancelDictation();
     Navigator.of(context).pop();
     setState(() {
       _activeConversationId = item.id;
@@ -244,7 +384,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
     final value = await showDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text(t('Rename conversation', 'إعادة تسمية المحادثة')),
+        title: Text(t('Rename chat', 'إعادة تسمية الدردشة')),
         content: TextField(
           controller: controller,
           maxLength: 80,
@@ -275,11 +415,11 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text(t('Delete conversation?', 'حذف المحادثة؟')),
+        title: Text(t('Delete chat?', 'حذف الدردشة؟')),
         content: Text(
           t(
-            'This conversation will be deleted from your signed-in devices.',
-            'سيتم حذف المحادثة من أجهزتك المسجّلة.',
+            'This chat will be deleted from your signed-in devices.',
+            'سيتم حذف الدردشة من أجهزتك المسجّلة.',
           ),
         ),
         actions: [
@@ -314,23 +454,29 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
           ListTile(
             leading: const Icon(Icons.chat_bubble_outline),
             title: Text(
-              t('Conversations', 'المحادثات'),
+              t('Chats', 'الدردشات'),
               style: Theme.of(context).textTheme.titleLarge,
             ),
             trailing: IconButton(
-              tooltip: t('New conversation', 'محادثة جديدة'),
-              onPressed: _loading ? null : _newConversation,
+              tooltip: t('New chat', 'دردشة جديدة'),
+              onPressed: _loading || _historyBusy ? null : _newConversation,
               icon: const Icon(Icons.add),
             ),
           ),
           const Divider(height: 1),
           Expanded(
-            child: _conversationList.isEmpty
+            child: _historyBusy
+                ? _historyProgress()
+                : _conversationList.isEmpty
                 ? Center(
                     child: Text(
                       t(
-                        'No saved conversations yet.',
-                        'لا توجد محادثات محفوظة بعد.',
+                        _historyUnavailable
+                            ? 'Saved chats could not be loaded.'
+                            : 'No saved chats yet.',
+                        _historyUnavailable
+                            ? 'تعذّر تحميل الدردشات المحفوظة.'
+                            : 'لا توجد دردشات محفوظة بعد.',
                       ),
                     ),
                   )
@@ -357,11 +503,13 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
                           itemBuilder: (_) => [
                             PopupMenuItem(
                               value: 'rename',
-                              child: Text(t('Rename', 'إعادة تسمية')),
+                              child: Text(
+                                t('Rename chat', 'إعادة تسمية الدردشة'),
+                              ),
                             ),
                             PopupMenuItem(
                               value: 'delete',
-                              child: Text(t('Delete', 'حذف')),
+                              child: Text(t('Delete chat', 'حذف الدردشة')),
                             ),
                           ],
                         ),
@@ -369,7 +517,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
                     },
                   ),
           ),
-          if (_conversationSyncing)
+          if (_conversationSyncing && !_historyBusy)
             const Padding(
               padding: EdgeInsets.all(12),
               child: LinearProgressIndicator(),
@@ -380,30 +528,34 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
   );
 
   Future<void> _refreshConnection() async {
+    final generation = _historyGeneration;
     try {
       final bool connected;
-      if (OracleAccountClient.enabled) {
-        final account = OracleAccountClient();
-        try {
-          connected = await account.hasStoredSession();
-        } finally {
-          account.dispose();
-        }
+      if (_accountsEnabled) {
+        connected = await _privacyAccount.hasStoredSession();
       } else {
         connected = (await OracleAiSessionStore().read())?.isValid ?? false;
       }
-      if (mounted) setState(() => _oracleConnected = connected);
+      if (_currentHistoryLoad(generation)) {
+        setState(() => _oracleConnected = connected);
+      }
     } catch (_) {
-      if (mounted) setState(() => _oracleConnected = false);
+      if (_currentHistoryLoad(generation)) {
+        setState(() => _oracleConnected = false);
+      }
     }
   }
 
   Future<void> _openMasariAccount() async {
     final openAccount = widget.openAccount;
-    if (openAccount == null || _loading) return;
-    await openAccount();
-    await _refreshConnection();
-    if (_oracleConnected) await _initializeConversations();
+    if (openAccount == null || _loading || _historyBusy) return;
+    _cancelDictation();
+    setState(() => _checkingHistoryAccount = true);
+    try {
+      await openAccount();
+    } finally {
+      if (mounted) await _initializeConversations();
+    }
   }
 
   String t(String en, String ar) => widget.arabic ? ar : en;
@@ -411,10 +563,12 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _cancelDictation(notify: false);
+    _question.removeListener(_onDraftChanged);
     _question.dispose();
     _chatScrollController.dispose();
     _client.dispose();
-    _privacyAccount.dispose();
+    if (widget.accountClient == null) _privacyAccount.dispose();
     _conversations.dispose();
     super.dispose();
   }
@@ -477,14 +631,110 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
     }
   }
 
+  void _onDraftChanged() {
+    if (_dictating && _question.text != _dictationDraft) _cancelDictation();
+  }
+
+  void _cancelDictation({bool notify = true}) {
+    if (!_dictating) return;
+    _dictationGeneration++;
+    _dictationDraft = null;
+    if (notify && mounted) {
+      setState(() => _dictating = false);
+    } else {
+      _dictating = false;
+    }
+    unawaited(_dictation.cancel());
+  }
+
+  Future<void> _toggleDictation() async {
+    if (_dictating) {
+      _cancelDictation();
+      return;
+    }
+    if (_loading ||
+        _checkingPrivacy ||
+        _historyBusy ||
+        _question.text.trim().isNotEmpty) {
+      return;
+    }
+    final route = ModalRoute.of(context);
+    final generation = ++_dictationGeneration;
+    final accountId = _historyAccountId;
+    final chatId = _activeConversationId;
+    final draft = _question.text;
+    _dictationDraft = draft;
+    setState(() => _dictating = true);
+    bool canApply() =>
+        mounted &&
+        generation == _dictationGeneration &&
+        !_historyBusy &&
+        route?.isCurrent != false &&
+        _activeConversationId == chatId &&
+        _question.text == draft;
+    try {
+      if (_accountsEnabled &&
+          await _privacyAccount.storedAccountId() != accountId) {
+        return;
+      }
+      if (!canApply()) return;
+      final result = await _dictation.start(arabic: widget.arabic);
+      if (!canApply()) return;
+      if (_accountsEnabled &&
+          await _privacyAccount.storedAccountId() != accountId) {
+        return;
+      }
+      if (!canApply()) return;
+      if (result.status == 'ok') {
+        final text = result.text?.trim().characters.take(500).toString();
+        if (text != null && text.isNotEmpty) {
+          _dictationDraft = null;
+          setState(() => _dictating = false);
+          _question.value = TextEditingValue(
+            text: text,
+            selection: TextSelection.collapsed(offset: text.length),
+          );
+          return;
+        }
+      }
+      if (result.status == 'cancelled') return;
+      final message = switch (result.status) {
+        'permission_denied' => t(
+          'Microphone access is off. You can still type your message.',
+          'الوصول إلى الميكروفون غير مسموح. يمكنك كتابة رسالتك.',
+        ),
+        'no_speech' || 'timeout' => t(
+          'No speech detected. Try again or type your message.',
+          'لم نسمع كلامًا. حاول مجددًا أو اكتب رسالتك.',
+        ),
+        _ => t(
+          'On-device dictation is unavailable. You can still type your message.',
+          'الإملاء على الجهاز غير متاح. يمكنك كتابة رسالتك.',
+        ),
+      };
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
+    } finally {
+      if (mounted && generation == _dictationGeneration && _dictating) {
+        _dictationDraft = null;
+        setState(() => _dictating = false);
+      }
+    }
+  }
+
   Future<void> _ask() async {
     final question = _question.text.trim();
-    if (_loading || _checkingPrivacy || question.isEmpty) return;
+    if (_loading || _checkingPrivacy || _historyBusy || question.isEmpty) {
+      return;
+    }
+    final generation = _historyGeneration;
     FocusScope.of(context).unfocus();
     OracleAccountSession? session;
     _checkingPrivacy = true;
     try {
-      if (OracleAccountClient.enabled) {
+      if (_accountsEnabled) {
         session = await _privacyAccount.ensureValidSession();
         if (!mounted) return;
         if (session == null) {
@@ -531,7 +781,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
     } finally {
       _checkingPrivacy = false;
     }
-    if (!mounted || _loading) return;
+    if (!_currentHistoryLoad(generation) || _loading || _historyBusy) return;
     final acknowledgedSession = session;
     Future<OracleAiSession?> stillCurrentSession() async {
       return acknowledgedSession != null &&
@@ -547,14 +797,14 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
     });
     _scrollToBottom();
     try {
-      if (OracleAccountClient.enabled) {
+      if (_accountsEnabled) {
         try {
           await _conversations.openForSignedInAccount();
         } on OracleAccountSessionUnavailable {
           // Keep the existing ephemeral chat path when the user is signed out.
         }
       }
-      if (OracleAccountClient.enabled && _conversations.accountId != null) {
+      if (_accountsEnabled && _conversations.accountId != null) {
         if (_conversations.accountId != acknowledgedSession?.accountId ||
             !await _privacyAccount.isCurrent(acknowledgedSession!)) {
           throw const AiAssistantException('sign_in_required');
@@ -575,7 +825,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
             .map((m) => {'role': m.role, 'content': m.content})
             .toList();
         await _conversations.addMessage(id, 'user', question);
-        if (mounted) {
+        if (_currentHistoryLoad(generation)) {
           final saved = _conversations.conversations.firstWhere(
             (conversation) => conversation.id == id,
           );
@@ -595,8 +845,10 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
           acknowledgedAccountSession: stillCurrentSession,
           history: contextMessages,
         );
+        final currentSession = await stillCurrentSession();
+        if (currentSession == null || !_currentHistoryLoad(generation)) return;
         await _conversations.addMessage(id, 'assistant', answer);
-        if (mounted) {
+        if (_currentHistoryLoad(generation)) {
           final saved = _conversations.conversations.firstWhere(
             (conversation) => conversation.id == id,
           );
@@ -618,7 +870,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
               ? null
               : stillCurrentSession,
         );
-        if (mounted) {
+        if (_currentHistoryLoad(generation)) {
           setState(() {
             _history.add((question: question, answer: answer));
             _pendingQuestion = null;
@@ -628,7 +880,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
         }
       }
     } on AiAssistantException catch (error) {
-      if (mounted) {
+      if (_currentHistoryLoad(generation)) {
         setState(() {
           _pendingQuestion = null;
           _error = _message(error.code);
@@ -636,7 +888,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
         _scrollToBottom();
       }
     } catch (_) {
-      if (mounted) {
+      if (_currentHistoryLoad(generation)) {
         setState(() {
           _pendingQuestion = null;
           _error = t('Unable to connect.', 'تعذّر الاتصال.');
@@ -644,7 +896,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
         _scrollToBottom();
       }
     } finally {
-      if (mounted) {
+      if (_currentHistoryLoad(generation)) {
         setState(() {
           _loading = false;
         });
@@ -683,10 +935,10 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
         );
       case 'oracle_session_expired':
         return t(
-          OracleAccountClient.enabled
+          _accountsEnabled
               ? 'Your Masari session expired. Sign in to your account again.'
               : 'Your Oracle AI session has expired or was revoked. Re-pair the device.',
-          OracleAccountClient.enabled
+          _accountsEnabled
               ? 'انتهت جلسة مساري. سجّل الدخول إلى حسابك مجددًا.'
               : 'انتهت جلسة مساعد Oracle أو أُلغيت. يلزم إعادة ربط الجهاز.',
         );
@@ -725,14 +977,40 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
     isError: isError,
   );
 
+  Widget _historyProgress() => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SizedBox.square(
+            dimension: 24,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            t('Loading saved chats…', 'جارٍ تحميل الدردشات المحفوظة'),
+            textAlign: TextAlign.center,
+          ),
+        ],
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
+    final visibleHistory = _historyBusy
+        ? const <({String question, String answer})>[]
+        : _history;
     return Scaffold(
       drawer: _conversationDrawer(),
+      onDrawerChanged: (open) {
+        if (open) _cancelDictation();
+      },
       appBar: AppBar(
         leading: Builder(
           builder: (context) => IconButton(
-            tooltip: t('Conversations', 'المحادثات'),
+            tooltip: t('Chats', 'الدردشات'),
             icon: const Icon(Icons.menu),
             onPressed: () => Scaffold.of(context).openDrawer(),
           ),
@@ -740,8 +1018,8 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
         title: Text(t('Study assistant', 'المساعد الدراسي')),
         actions: [
           IconButton(
-            tooltip: t('New conversation', 'محادثة جديدة'),
-            onPressed: _loading ? null : _newConversation,
+            tooltip: t('New chat', 'دردشة جديدة'),
+            onPressed: _loading || _historyBusy ? null : _newConversation,
             icon: const Icon(Icons.add_comment_outlined),
           ),
         ],
@@ -749,12 +1027,12 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
       body: SafeArea(
         child: Column(
           children: [
-            if (!_oracleConnected)
+            if (!_oracleConnected && !_historyBusy)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                 child: Align(
                   alignment: AlignmentDirectional.centerStart,
-                  child: OracleAccountClient.enabled
+                  child: _accountsEnabled
                       ? OutlinedButton.icon(
                           onPressed: _loading || widget.openAccount == null
                               ? null
@@ -787,7 +1065,28 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
                 controller: _chatScrollController,
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
                 children: [
-                  if (_history.isEmpty) ...[
+                  if (_historyBusy)
+                    SizedBox(height: 172, child: _historyProgress()),
+                  if (!_historyBusy &&
+                      _history.isEmpty &&
+                      _historyUnavailable) ...[
+                    Text(
+                      t(
+                        'Saved chats could not be loaded.',
+                        'تعذّر تحميل الدردشات المحفوظة.',
+                      ),
+                    ),
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: TextButton(
+                        onPressed: _loading ? null : _initializeConversations,
+                        child: Text(t('Try again', 'حاول مجددًا')),
+                      ),
+                    ),
+                  ],
+                  if (!_historyBusy &&
+                      _history.isEmpty &&
+                      !_historyUnavailable) ...[
                     Align(
                       alignment: AlignmentDirectional.centerStart,
                       child: _chatBubble(
@@ -842,7 +1141,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
                               .toList(),
                     ),
                   ],
-                  for (final item in _history) ...[
+                  for (final item in visibleHistory) ...[
                     _chatBubble(text: item.question, fromUser: true),
                     if (item.answer.isNotEmpty) ...[
                       const SizedBox(height: 12),
@@ -850,15 +1149,15 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
                     ],
                     const SizedBox(height: 20),
                   ],
-                  if (_pendingQuestion != null) ...[
+                  if (!_historyBusy && _pendingQuestion != null) ...[
                     _chatBubble(text: _pendingQuestion!, fromUser: true),
                     const SizedBox(height: 12),
                   ],
-                  if (_loading) _typingIndicator(),
-                  if (_error != null) ...[
+                  if (!_historyBusy && _loading) _typingIndicator(),
+                  if (!_historyBusy && _error != null) ...[
                     const SizedBox(height: 8),
                     _chatBubble(text: _error!, fromUser: false, isError: true),
-                    if (!OracleAccountClient.enabled &&
+                    if (!_accountsEnabled &&
                         _error == _message('sign_in_required'))
                       TextButton.icon(
                         icon: const Icon(Icons.phonelink_lock_outlined),
@@ -881,6 +1180,9 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
               controller: _question,
               arabic: widget.arabic,
               loading: _loading,
+              enabled: !_historyBusy,
+              dictating: _dictating,
+              onDictate: _toggleDictation,
               onSend: _ask,
             ),
           ],

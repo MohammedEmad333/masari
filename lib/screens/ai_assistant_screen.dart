@@ -632,12 +632,12 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
   }
 
   void _onDraftChanged() {
-    if (_dictating && _question.text != _dictationDraft) _cancelDictation();
+    if (!_dictating || _question.text != _dictationDraft) _cancelDictation();
   }
 
   void _cancelDictation({bool notify = true}) {
-    if (!_dictating) return;
     _dictationGeneration++;
+    if (!_dictating) return;
     _dictationDraft = null;
     if (notify && mounted) {
       setState(() => _dictating = false);
@@ -647,7 +647,9 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
     unawaited(_dictation.cancel());
   }
 
-  Future<void> _toggleDictation() async {
+  Future<void> _toggleDictation() => _startDictation();
+
+  Future<void> _startDictation({String? installedAlternative}) async {
     if (_dictating) {
       _cancelDictation();
       return;
@@ -663,12 +665,15 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
     final accountId = _historyAccountId;
     final chatId = _activeConversationId;
     final draft = _question.text;
+    final arabic = widget.arabic;
     _dictationDraft = draft;
     setState(() => _dictating = true);
     bool canApply() =>
         mounted &&
         generation == _dictationGeneration &&
         !_historyBusy &&
+        _historyAccountId == accountId &&
+        widget.arabic == arabic &&
         route?.isCurrent != false &&
         _activeConversationId == chatId &&
         _question.text == draft;
@@ -678,7 +683,10 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
         return;
       }
       if (!canApply()) return;
-      final result = await _dictation.start(arabic: widget.arabic);
+      final result = await _dictation.start(
+        arabic: arabic,
+        installedAlternative: installedAlternative,
+      );
       if (!canApply()) return;
       if (_accountsEnabled &&
           await _privacyAccount.storedAccountId() != accountId) {
@@ -698,6 +706,17 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
         }
       }
       if (result.status == 'cancelled') return;
+      final alternativeTag = result.alternativeTag;
+      final alternativeLanguage = result.alternativeLanguage;
+      final language = result.requestedLanguage ?? t('English', 'العربية');
+      final offer =
+          result.status == 'installed_alternative' &&
+          alternativeTag != null &&
+          alternativeLanguage != null;
+      final settingsTip = t(
+        'In Android Settings, search for "offline speech recognition" and install the language pack if offered. You can still type your message.',
+        'ابحث في إعدادات أندرويد عن "التعرّف على الكلام بلا إنترنت" وثبّت حزمة اللغة إن توفرت. يمكنك كتابة رسالتك.',
+      );
       final message = switch (result.status) {
         'unsupported_android' => t(
           'On-device dictation requires Android 12 or newer. You can still type your message.',
@@ -736,12 +755,20 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
           'قطع أندرويد الاتصال بخدمة الإملاء على الجهاز. يمكنك كتابة رسالتك.',
         ),
         'language_unavailable' => t(
-          'The local language model is not ready on this phone. You can still type your message.',
-          'نموذج اللغة المحلي غير جاهز على هذا الهاتف. يمكنك كتابة رسالتك.',
+          'The local language model is not ready for $language. $settingsTip',
+          'نموذج اللغة المحلي غير جاهز للغة $language. $settingsTip',
         ),
         'language_unsupported' => t(
-          'The on-device speech service does not support this language. You can still type your message.',
-          'خدمة الإملاء على الجهاز لا تدعم هذه اللغة. يمكنك كتابة رسالتك.',
+          'The on-device speech service does not support $language. $settingsTip',
+          'خدمة الإملاء على الجهاز لا تدعم لغة $language. $settingsTip',
+        ),
+        'installed_alternative' when offer => t(
+          '$language is not ready for on-device dictation. You can dictate in $alternativeLanguage for this message, or type instead.',
+          'لغة $language غير جاهزة للإملاء على الجهاز. يمكنك إملاء هذه الرسالة بلغة $alternativeLanguage أو كتابتها.',
+        ),
+        'alternative_not_ready' => t(
+          'Masari could not confirm the alternate language is still installed. Tap the microphone to check again, or type your message.',
+          'تعذّر على مساري التأكد من أن اللغة البديلة ما زالت مثبّتة. اضغط على الميكروفون للتحقق مجددًا أو اكتب رسالتك.',
         ),
         'audio_failed' => t(
           'Android could not capture audio for dictation. You can still type your message.',
@@ -773,9 +800,32 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
         ),
       };
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(message)));
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(message),
+            duration: Duration(
+              seconds: offer
+                  ? 12
+                  : result.status.startsWith('language_')
+                  ? 10
+                  : 4,
+            ),
+            action: offer
+                ? SnackBarAction(
+                    label: t('Use it', 'استخدمها'),
+                    onPressed: () {
+                      if (canApply() && !_dictating) {
+                        unawaited(
+                          _startDictation(installedAlternative: alternativeTag),
+                        );
+                      }
+                    },
+                  )
+                : null,
+          ),
+        );
     } finally {
       if (mounted && generation == _dictationGeneration && _dictating) {
         _dictationDraft = null;

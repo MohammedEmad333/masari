@@ -422,7 +422,7 @@ class AssistantConversationRepository {
     final now = _accountTimestamp(DateTime.now());
     final item = AssistantConversation(
       id: _newUuid(),
-      title: arabic ? 'محادثة جديدة' : 'New conversation',
+      title: arabic ? 'دردشة جديدة' : 'New chat',
       createdAt: now,
       updatedAt: now,
       titleUpdatedAt: now,

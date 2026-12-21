@@ -79,6 +79,47 @@ void main() {
     });
   }
 
+  const diagnostics = {
+    'unsupported_android': 'requires Android 12',
+    'no_local_service': 'does not offer an on-device speech service',
+    'permission_request_failed': 'could not open microphone permission',
+    'permission_focus_timeout': 'did not resume after the microphone prompt',
+    'permission_or_policy': 'did not allow the speech service to start',
+    'recognizer_create_failed': 'could not open the on-device speech service',
+    'recognizer_start_failed': 'did not start listening',
+    'recognizer_not_ready': 'did not become ready',
+    'service_disconnected': 'disconnected the on-device speech service',
+    'language_unavailable': 'local language model is not ready',
+    'language_unsupported': 'does not support this language',
+    'audio_failed': 'could not capture audio',
+    'busy': 'dictation is busy',
+    'recognition_failed': 'stopped after listening started',
+    'bridge_unavailable': 'could not reach its dictation controls',
+  };
+  for (final entry in diagnostics.entries) {
+    testWidgets('safe local diagnostic for ${entry.key}', (tester) async {
+      var calls = 0;
+      _bridge((call) async {
+        calls++;
+        expect(call.method, 'start');
+        return {'status': entry.key, 'text': 'MUST NOT BE SHOWN'};
+      });
+      await _show(tester);
+      expect(calls, 0);
+      await tester.tap(_mic);
+      await tester.pumpAndSettle();
+      expect(calls, 1);
+      expect(find.textContaining(entry.value), findsOneWidget);
+      expect(
+        find.textContaining('You can still type your message.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('MUST NOT BE SHOWN'), findsNothing);
+      expect(_draft(tester), isEmpty);
+      expect(find.byType(MasariAssistantPrivacyNotice), findsNothing);
+    });
+  }
+
   for (final action in ['cancel', 'type', 'background', 'drawer', 'route']) {
     testWidgets('$action cancels and discards a delayed result', (
       tester,

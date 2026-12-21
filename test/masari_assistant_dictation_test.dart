@@ -64,7 +64,7 @@ void main() {
     );
   }
 
-  for (final outcome in ['permission_denied', 'unavailable', 'no_speech']) {
+  for (final outcome in ['permission_denied', 'unavailable']) {
     testWidgets('$outcome falls back to editable typing', (tester) async {
       _bridge(
         (call) async => call.method == 'start' ? {'status': outcome} : null,
@@ -119,6 +119,61 @@ void main() {
       expect(find.byType(MasariAssistantPrivacyNotice), findsNothing);
     });
   }
+
+  const noTextReasons = {
+    'speech_input_timeout': 'Android timed out waiting for speech.',
+    'speech_no_match': 'Android found no matching text.',
+    'empty_final_result': 'Android returned an empty dictation result.',
+    'missing_final_result':
+        'Android got ready but did not return a final result in time.',
+  };
+  for (final entry in noTextReasons.entries) {
+    testWidgets('no-text diagnostic distinguishes ${entry.key}', (
+      tester,
+    ) async {
+      var count = 0;
+      _bridge((call) async {
+        count++;
+        expect(call.method, 'start');
+        return {
+          'status': entry.key,
+          'selectedLanguageTag': 'en-GB',
+          'speechBegan': true,
+          'speechEnded': false,
+          'text': 'Do not show failure text',
+        };
+      });
+      await _show(tester);
+      await tester.tap(_mic);
+      await tester.pumpAndSettle();
+      expect(find.textContaining(entry.value), findsOneWidget);
+      expect(
+        find.textContaining(
+          'Language: en-GB. Speech start: reported. End: not reported.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Do not show failure text'), findsNothing);
+      expect(_draft(tester), isEmpty);
+      expect(_mic, findsOneWidget);
+      expect(find.byType(MasariAssistantPrivacyNotice), findsNothing);
+      expect(count, 1);
+    });
+  }
+
+  testWidgets('absent stage metadata is not shown as no speech', (
+    tester,
+  ) async {
+    _bridge((call) async => {'status': 'empty_final_result'});
+    await _show(tester);
+    await tester.tap(_mic);
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining(noTextReasons['empty_final_result']!),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Speech start:'), findsNothing);
+  });
 
   testWidgets('named installed alternative requires a separate tap', (
     tester,

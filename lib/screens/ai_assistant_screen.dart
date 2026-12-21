@@ -659,7 +659,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
     if (_loading ||
         _checkingPrivacy ||
         _historyBusy ||
-        _question.text.trim().isNotEmpty) {
+        !AssistantDraft.canAppendDictation(_question.text)) {
       return;
     }
     final route = ModalRoute.of(context);
@@ -697,8 +697,8 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
             return;
           }
           if (!_dictating || !canApply() || revision != previewRevision) return;
-          final preview = hypothesis.trim().characters.take(500).toString();
-          if (preview.isEmpty || preview == _dictationPreview) return;
+          final preview = AssistantDraft.appendDictation(draft, hypothesis);
+          if (preview == null || preview == _dictationPreview) return;
           setState(() => _dictationPreview = preview);
         },
       );
@@ -709,8 +709,8 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
       }
       if (!canApply()) return;
       if (result.status == 'ok') {
-        final text = result.text?.trim().characters.take(500).toString();
-        if (text != null && text.isNotEmpty) {
+        final text = AssistantDraft.appendDictation(draft, result.text ?? '');
+        if (text != null) {
           _dictationDraft = null;
           _dictationPreview = null;
           setState(() => _dictating = false);
@@ -883,7 +883,11 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
 
   Future<void> _ask() async {
     final question = _question.text.trim();
-    if (_loading || _checkingPrivacy || _historyBusy || question.isEmpty) {
+    if (_dictating ||
+        _loading ||
+        _checkingPrivacy ||
+        _historyBusy ||
+        question.isEmpty) {
       return;
     }
     final generation = _historyGeneration;
@@ -1333,25 +1337,13 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
                 ],
               ),
             ),
-            if (_dictationPreview case final preview? when _dictating)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-                child: Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: Text(
-                    '${t('Dictation preview', 'معاينة الإملاء')}: $preview',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ),
-              ),
             MasariAssistantComposer(
               controller: _question,
               arabic: widget.arabic,
               loading: _loading,
               enabled: !_historyBusy,
               dictating: _dictating,
+              dictationPreview: _dictationPreview,
               onDictate: _toggleDictation,
               onSend: _ask,
             ),

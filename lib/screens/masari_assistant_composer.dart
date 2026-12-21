@@ -1,7 +1,13 @@
 import 'package:flutter/material.dart';
 
-/// The trailing action is dictation for an empty draft and Send for text.
+import '../services/assistant_dictation.dart';
+
+/// Drafts can be sent or continued with the mic. While listening only Cancel
+/// is active; provisional words never become a sendable draft.
 class MasariAssistantComposer extends StatelessWidget {
+  static const _maxLines = 4;
+  static const _inputPadding = EdgeInsetsDirectional.fromSTEB(16, 14, 4, 14);
+
   const MasariAssistantComposer({
     super.key,
     required this.controller,
@@ -10,6 +16,7 @@ class MasariAssistantComposer extends StatelessWidget {
     required this.onSend,
     required this.onDictate,
     this.dictating = false,
+    this.dictationPreview,
     this.enabled = true,
   });
 
@@ -17,6 +24,7 @@ class MasariAssistantComposer extends StatelessWidget {
   final bool arabic;
   final bool loading;
   final bool dictating;
+  final String? dictationPreview;
   final bool enabled;
   final VoidCallback onSend;
   final VoidCallback onDictate;
@@ -25,6 +33,8 @@ class MasariAssistantComposer extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final editable = enabled && !loading;
+    final preview = dictating ? dictationPreview : null;
+
     return SafeArea(
       top: false,
       child: DecoratedBox(
@@ -50,32 +60,48 @@ class MasariAssistantComposer extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Expanded(
-                      child: TextField(
-                        controller: controller,
-                        minLines: 1,
-                        maxLines: 4,
-                        maxLength: 500,
-                        enabled: editable,
-                        keyboardType: TextInputType.multiline,
-                        textInputAction: TextInputAction.send,
-                        onSubmitted: (text) {
-                          if (editable && text.trim().isNotEmpty) onSend();
-                        },
-                        decoration: InputDecoration(
-                          hintText: arabic ? 'اكتب سؤالك هنا...' : 'Message…',
-                          counterText: '',
-                          filled: false,
-                          contentPadding: const EdgeInsetsDirectional.fromSTEB(
-                            16,
-                            14,
-                            4,
-                            14,
+                      child: Stack(
+                        alignment: AlignmentDirectional.centerStart,
+                        children: [
+                          Opacity(
+                            opacity: preview == null ? 1 : 0,
+                            alwaysIncludeSemantics: true,
+                            child: TextField(
+                              controller: controller,
+                              minLines: 1,
+                              maxLines: _maxLines,
+                              maxLength: AssistantDraft.maxLength,
+                              enabled: editable,
+                              keyboardType: TextInputType.multiline,
+                              textInputAction: TextInputAction.send,
+                              onSubmitted: (text) {
+                                if (editable &&
+                                    !dictating &&
+                                    text.trim().isNotEmpty) {
+                                  onSend();
+                                }
+                              },
+                              decoration: InputDecoration(
+                                hintText: preview != null
+                                    ? null
+                                    : (arabic
+                                          ? 'اكتب سؤالك هنا...'
+                                          : 'Message…'),
+                                counterText: '',
+                                filled: false,
+                                contentPadding: _inputPadding,
+                                border: InputBorder.none,
+                                enabledBorder: InputBorder.none,
+                                focusedBorder: InputBorder.none,
+                                disabledBorder: InputBorder.none,
+                              ),
+                            ),
                           ),
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          disabledBorder: InputBorder.none,
-                        ),
+                          // Keep partials out of the editable controller so
+                          // typing takes over and nothing provisional can send.
+                          if (preview != null)
+                            _InlineDictationPreview(text: preview),
+                        ],
                       ),
                     ),
                     Padding(
@@ -98,35 +124,86 @@ class MasariAssistantComposer extends StatelessWidget {
                                 ),
                               ),
                             )
-                          : hasText
-                          ? IconButton.filled(
-                              tooltip: arabic
-                                  ? 'إرسال الرسالة'
-                                  : 'Send message',
-                              onPressed: editable ? onSend : null,
-                              icon: const Icon(Icons.send_rounded),
-                            )
-                          : IconButton(
-                              tooltip: dictating
-                                  ? (arabic
-                                        ? 'إلغاء الإملاء'
-                                        : 'Cancel dictation')
-                                  : (arabic
-                                        ? 'إملاء الرسالة'
-                                        : 'Dictate message'),
-                              onPressed: editable ? onDictate : null,
-                              icon: Icon(
-                                dictating
-                                    ? Icons.stop_circle_outlined
-                                    : Icons.mic_none_rounded,
-                                color: dictating ? scheme.error : null,
-                              ),
+                          : Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  tooltip: dictating
+                                      ? (arabic
+                                            ? 'إلغاء الإملاء'
+                                            : 'Cancel dictation')
+                                      : (arabic
+                                            ? 'إملاء الرسالة'
+                                            : 'Dictate message'),
+                                  onPressed:
+                                      editable &&
+                                          (dictating ||
+                                              AssistantDraft.canAppendDictation(
+                                                value.text,
+                                              ))
+                                      ? onDictate
+                                      : null,
+                                  icon: Icon(
+                                    dictating
+                                        ? Icons.stop_circle_outlined
+                                        : Icons.mic_none_rounded,
+                                    color: dictating ? scheme.error : null,
+                                  ),
+                                ),
+                                if (hasText)
+                                  IconButton.filled(
+                                    tooltip: arabic
+                                        ? 'إرسال الرسالة'
+                                        : 'Send message',
+                                    onPressed: editable && !dictating
+                                        ? onSend
+                                        : null,
+                                    icon: const Icon(Icons.send_rounded),
+                                  ),
+                              ],
                             ),
                     ),
                   ],
                 );
               },
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// Keep the latest words visible when the hypothesis grows beyond four lines.
+class _InlineDictationPreview extends StatelessWidget {
+  const _InlineDictationPreview({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final style = theme.useMaterial3
+        ? theme.textTheme.bodyLarge
+        : theme.textTheme.titleMedium;
+    final painter = TextPainter(
+      text: TextSpan(style: DefaultTextStyle.of(context).style.merge(style)),
+      textScaler: MediaQuery.textScalerOf(context),
+      textDirection: Directionality.of(context),
+    );
+    final maxHeight =
+        painter.preferredLineHeight * MasariAssistantComposer._maxLines;
+    painter.dispose();
+    return IgnorePointer(
+      child: Padding(
+        padding: MasariAssistantComposer._inputPadding,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxHeight),
+          child: SingleChildScrollView(
+            primary: false,
+            reverse: true,
+            physics: const NeverScrollableScrollPhysics(),
+            child: Text(text, style: style),
           ),
         ),
       ),

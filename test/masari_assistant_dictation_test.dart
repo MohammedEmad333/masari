@@ -42,7 +42,10 @@ void main() {
         await tester.tap(arabic ? find.byTooltip('إملاء الرسالة') : _mic);
         await tester.pump();
         expect(events.single.method, 'start');
-        expect(events.single.arguments, {'language': arabic ? 'ar' : 'en'});
+        expect(events.single.arguments, {
+          'language': arabic ? 'ar' : 'en',
+          'previewSession': isA<int>(),
+        });
         expect(
           find.byTooltip(arabic ? 'إلغاء الإملاء' : 'Cancel dictation'),
           findsOneWidget,
@@ -202,6 +205,7 @@ void main() {
     expect(calls.last.arguments, {
       'language': 'en',
       'installedAlternative': 'fr-FR',
+      'previewSession': isA<int>(),
     });
     expect(_draft(tester), 'Bonjour');
     expect(find.byType(MasariAssistantPrivacyNotice), findsNothing);
@@ -247,6 +251,83 @@ void main() {
     expect(find.textContaining('offline speech recognition'), findsOneWidget);
     expect(_draft(tester), isEmpty);
   });
+
+  Future<void> partial(WidgetTester tester, int session, String text) async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    await messenger.handlePlatformMessage(
+      _channel.name,
+      const StandardMethodCodec().encodeMethodCall(
+        MethodCall('partial', {'previewSession': session, 'text': text}),
+      ),
+      (_) {},
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets(
+    'local partials revise the preview without making a sendable draft',
+    (tester) async {
+      final pending = Completer<Object?>();
+      late int session;
+      _bridge((call) {
+        session = call.arguments['previewSession'] as int;
+        return pending.future;
+      });
+      await _show(tester);
+      await tester.tap(_mic);
+      await tester.pump();
+      await partial(tester, session, 'how to');
+      expect(find.text('Dictation preview: how to'), findsOneWidget);
+      expect(_draft(tester), isEmpty);
+      expect(find.byTooltip('Send message'), findsNothing);
+      await partial(tester, session, 'how do I');
+      expect(find.text('Dictation preview: how to'), findsNothing);
+      expect(find.text('Dictation preview: how do I'), findsOneWidget);
+      pending.complete({'status': 'ok', 'text': 'How do I study?'});
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Dictation preview'), findsNothing);
+      expect(_draft(tester), 'How do I study?');
+      expect(find.byType(MasariAssistantPrivacyNotice), findsNothing);
+      await tester.enterText(_field, 'Editable text');
+      expect(_draft(tester), 'Editable text');
+    },
+  );
+
+  testWidgets(
+    'cancelled, stale and failed previews cannot leak into the draft',
+    (tester) async {
+      final old = Completer<Object?>();
+      final current = Completer<Object?>();
+      final sessions = <int>[];
+      _bridge((call) {
+        if (call.method != 'start') return Future.value(null);
+        sessions.add(call.arguments['previewSession'] as int);
+        return sessions.length == 1 ? old.future : current.future;
+      });
+      await _show(tester);
+      await tester.tap(_mic);
+      await tester.pump();
+      await partial(tester, sessions.first, 'first preview');
+      await tester.tap(_stop);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Dictation preview'), findsNothing);
+      await tester.tap(_mic);
+      await tester.pump();
+      await partial(tester, sessions.first, 'stale preview');
+      expect(find.textContaining('Dictation preview'), findsNothing);
+      await partial(tester, sessions.last, 'current preview');
+      expect(find.text('Dictation preview: current preview'), findsOneWidget);
+      old.complete({'status': 'ok', 'text': 'old final'});
+      await tester.pumpAndSettle();
+      expect(find.text('Dictation preview: current preview'), findsOneWidget);
+      current.complete({'status': 'speech_no_match'});
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Dictation preview'), findsNothing);
+      expect(_draft(tester), isEmpty);
+      expect(_mic, findsOneWidget);
+    },
+  );
 
   for (final action in ['cancel', 'type', 'background', 'drawer', 'route']) {
     testWidgets('$action cancels and discards a delayed result', (

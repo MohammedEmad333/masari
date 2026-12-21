@@ -717,6 +717,37 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
         'In Android Settings, search for "offline speech recognition" and install the language pack if offered. You can still type your message.',
         'ابحث في إعدادات أندرويد عن "التعرّف على الكلام بلا إنترنت" وثبّت حزمة اللغة إن توفرت. يمكنك كتابة رسالتك.',
       );
+      final noTextReason = switch (result.status) {
+        'speech_input_timeout' => t(
+          'Android timed out waiting for speech.',
+          'انتهت مهلة أندرويد في انتظار الكلام.',
+        ),
+        'speech_no_match' => t(
+          'Android found no matching text.',
+          'لم يعثر أندرويد على نص مطابق.',
+        ),
+        'empty_final_result' => t(
+          'Android returned an empty dictation result.',
+          'أعاد أندرويد نتيجة إملاء فارغة.',
+        ),
+        'missing_final_result' => t(
+          'Android got ready but did not return a final result in time.',
+          'أصبح أندرويد جاهزًا لكنه لم يُرجع نتيجة نهائية في الوقت المحدد.',
+        ),
+        _ => null,
+      };
+      final details = result.noTextDetails;
+      final noTextMessage = noTextReason == null
+          ? null
+          : [
+              noTextReason,
+              if (details != null)
+                t(
+                  'Language: ${details.languageTag}. Speech start: ${details.began ? 'reported' : 'not reported'}. End: ${details.ended ? 'reported' : 'not reported'}.',
+                  'اللغة: \u2066${details.languageTag}\u2069. بدء الكلام: ${details.began ? 'أبلغ عنه أندرويد' : 'لم يُبلّغ عنه'}. انتهاء الكلام: ${details.ended ? 'أبلغ عنه أندرويد' : 'لم يُبلّغ عنه'}.',
+                ),
+              t('You can still type your message.', 'يمكنك كتابة رسالتك.'),
+            ].join(' ');
       final message = switch (result.status) {
         'unsupported_android' => t(
           'On-device dictation requires Android 12 or newer. You can still type your message.',
@@ -790,14 +821,12 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
           'Microphone access is off. You can still type your message.',
           'الوصول إلى الميكروفون غير مسموح. يمكنك كتابة رسالتك.',
         ),
-        'no_speech' || 'timeout' => t(
-          'No speech detected. Try again or type your message.',
-          'لم نسمع كلامًا. حاول مجددًا أو اكتب رسالتك.',
-        ),
-        _ => t(
-          'On-device dictation is unavailable. You can still type your message.',
-          'الإملاء على الجهاز غير متاح. يمكنك كتابة رسالتك.',
-        ),
+        _ =>
+          noTextMessage ??
+              t(
+                'On-device dictation is unavailable. You can still type your message.',
+                'الإملاء على الجهاز غير متاح. يمكنك كتابة رسالتك.',
+              ),
       };
       if (!mounted) return;
       ScaffoldMessenger.of(context)
@@ -808,7 +837,8 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
             duration: Duration(
               seconds: offer
                   ? 12
-                  : result.status.startsWith('language_')
+                  : result.status.startsWith('language_') ||
+                        noTextMessage != null
                   ? 10
                   : 4,
             ),

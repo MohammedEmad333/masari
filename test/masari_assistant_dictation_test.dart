@@ -90,7 +90,7 @@ void main() {
     'recognizer_not_ready': 'did not become ready',
     'service_disconnected': 'disconnected the on-device speech service',
     'language_unavailable': 'local language model is not ready',
-    'language_unsupported': 'does not support this language',
+    'language_unsupported': 'does not support English',
     'audio_failed': 'could not capture audio',
     'busy': 'dictation is busy',
     'recognition_failed': 'stopped after listening started',
@@ -119,6 +119,79 @@ void main() {
       expect(find.byType(MasariAssistantPrivacyNotice), findsNothing);
     });
   }
+
+  testWidgets('named installed alternative requires a separate tap', (
+    tester,
+  ) async {
+    final calls = <MethodCall>[];
+    _bridge((call) async {
+      calls.add(call);
+      if (calls.length > 1) return {'status': 'ok', 'text': 'Bonjour'};
+      return {
+        'status': 'installed_alternative',
+        'requestedLanguage': 'English',
+        'alternativeTag': 'fr-FR',
+        'alternativeLanguage': 'French (France)',
+      };
+    });
+    await _show(tester);
+    await tester.tap(_mic);
+    await tester.pumpAndSettle();
+    expect(calls.length, 1);
+    expect(find.textContaining('English is not ready'), findsOneWidget);
+    expect(find.textContaining('French (France)'), findsOneWidget);
+    expect(_draft(tester), isEmpty);
+    await tester.tap(find.text('Use it'));
+    await tester.pumpAndSettle();
+    expect(calls.length, 2);
+    expect(calls.last.arguments, {
+      'language': 'en',
+      'installedAlternative': 'fr-FR',
+    });
+    expect(_draft(tester), 'Bonjour');
+    expect(find.byType(MasariAssistantPrivacyNotice), findsNothing);
+  });
+
+  testWidgets('a stale language alternative cannot start the microphone', (
+    tester,
+  ) async {
+    var starts = 0;
+    _bridge((call) async {
+      starts++;
+      return {
+        'status': 'installed_alternative',
+        'requestedLanguage': 'English',
+        'alternativeTag': 'fr-FR',
+        'alternativeLanguage': 'French (France)',
+      };
+    });
+    await _show(tester);
+    await tester.tap(_mic);
+    await tester.pumpAndSettle();
+    await tester.enterText(_field, 'Changed');
+    await tester.enterText(_field, '');
+    await tester.tap(find.text('Use it'));
+    await tester.pumpAndSettle();
+    expect(starts, 1);
+    expect(_draft(tester), isEmpty);
+  });
+
+  testWidgets('local model guidance names the actual requested region', (
+    tester,
+  ) async {
+    _bridge(
+      (call) async => {
+        'status': 'language_unavailable',
+        'requestedLanguage': 'English (United Kingdom)',
+      },
+    );
+    await _show(tester);
+    await tester.tap(_mic);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('English (United Kingdom)'), findsOneWidget);
+    expect(find.textContaining('offline speech recognition'), findsOneWidget);
+    expect(_draft(tester), isEmpty);
+  });
 
   for (final action in ['cancel', 'type', 'background', 'drawer', 'route']) {
     testWidgets('$action cancels and discards a delayed result', (

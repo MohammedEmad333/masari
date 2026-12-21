@@ -1,5 +1,13 @@
 import 'package:flutter/services.dart';
 
+typedef DictationResult = ({
+  String status,
+  String? text,
+  String? requestedLanguage,
+  String? alternativeTag,
+  String? alternativeLanguage,
+});
+
 /// Android's on-device recognizer is the only implementation. Unsupported
 /// devices and missing local language models fall back to typing, not cloud.
 class AssistantDictation {
@@ -7,21 +15,39 @@ class AssistantDictation {
 
   static const _channel = MethodChannel('moodle_reminder/assistant_dictation');
 
-  Future<({String status, String? text})> start({required bool arabic}) async {
+  static const DictationResult _unavailable = (
+    status: 'bridge_unavailable',
+    text: null,
+    requestedLanguage: null,
+    alternativeTag: null,
+    alternativeLanguage: null,
+  );
+
+  Future<DictationResult> start({
+    required bool arabic,
+    String? installedAlternative,
+  }) async {
     try {
       final value = await _channel.invokeMapMethod<String, Object?>('start', {
         'language': arabic ? 'ar' : 'en',
+        'installedAlternative': ?installedAlternative,
       });
-      final status = value?['status'];
-      final text = value?['text'];
+      String? field(String key) {
+        final item = value?[key];
+        return item is String && item.isNotEmpty ? item : null;
+      }
+
       return (
-        status: status is String ? status : 'bridge_unavailable',
-        text: text is String ? text : null,
+        status: field('status') ?? 'bridge_unavailable',
+        text: field('text'),
+        requestedLanguage: field('requestedLanguage'),
+        alternativeTag: field('alternativeTag'),
+        alternativeLanguage: field('alternativeLanguage'),
       );
     } on MissingPluginException {
-      return (status: 'bridge_unavailable', text: null);
+      return _unavailable;
     } on PlatformException {
-      return (status: 'bridge_unavailable', text: null);
+      return _unavailable;
     }
   }
 

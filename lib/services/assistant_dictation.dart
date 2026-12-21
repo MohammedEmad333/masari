@@ -15,13 +15,13 @@ class AssistantDictation {
       final status = value?['status'];
       final text = value?['text'];
       return (
-        status: status is String ? status : 'unavailable',
+        status: status is String ? status : 'bridge_unavailable',
         text: text is String ? text : null,
       );
     } on MissingPluginException {
-      return (status: 'unavailable', text: null);
+      return (status: 'bridge_unavailable', text: null);
     } on PlatformException {
-      return (status: 'unavailable', text: null);
+      return (status: 'bridge_unavailable', text: null);
     }
   }
 

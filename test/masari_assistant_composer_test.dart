@@ -5,86 +5,102 @@ import 'package:moodle_reminder/theme/masari_theme.dart';
 
 void main() {
   for (final arabic in [false, true]) {
-    testWidgets(
-      'chat composer sends only after explicit action in ${arabic ? 'Arabic' : 'English'}',
-      (tester) async {
-        tester.view.physicalSize = const Size(320, 780);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        final controller = TextEditingController();
-        addTearDown(controller.dispose);
-        var sends = 0;
-
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: MasariTheme.dark,
-            home: Directionality(
-              textDirection: arabic ? TextDirection.rtl : TextDirection.ltr,
-              child: Scaffold(
-                body: Column(
-                  children: [
-                    const Expanded(child: SizedBox()),
-                    MasariAssistantComposer(
-                      controller: controller,
-                      arabic: arabic,
-                      loading: false,
-                      onSend: () => sends++,
-                    ),
-                  ],
-                ),
+    testWidgets('one trailing action in the bar, mirrored ($arabic)', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(320, 780);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final controller = TextEditingController();
+      addTearDown(controller.dispose);
+      var sends = 0;
+      var dictates = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: MasariTheme.dark,
+          home: Directionality(
+            textDirection: arabic ? TextDirection.rtl : TextDirection.ltr,
+            child: Scaffold(
+              body: MasariAssistantComposer(
+                controller: controller,
+                arabic: arabic,
+                loading: false,
+                onSend: () => sends++,
+                onDictate: () => dictates++,
               ),
             ),
           ),
-        );
-
-        expect(find.byType(Checkbox), findsNothing);
-        expect(
-          find.text(arabic ? 'اكتب سؤالك هنا...' : 'Message…'),
-          findsOneWidget,
-        );
-        expect(
-          find.textContaining(
-            arabic ? 'سيتم إرسال نص سؤالك' : 'shares your question',
-          ),
-          findsOneWidget,
-        );
-
-        await tester.enterText(find.byType(TextField), 'Help me study');
-        await tester.pump();
-        expect(sends, 0);
-        await tester.tap(find.byTooltip(arabic ? 'اسأل المساعد' : 'Ask AI'));
-        await tester.pump();
-        expect(sends, 1);
-        expect(tester.takeException(), isNull);
-      },
-    );
+        ),
+      );
+      final mic = find.byTooltip(arabic ? 'إملاء الرسالة' : 'Dictate message');
+      final send = find.byTooltip(arabic ? 'إرسال الرسالة' : 'Send message');
+      final field = find.byType(TextField);
+      final bar = tester.getRect(
+        find.byKey(const ValueKey('assistant-message-bar')),
+      );
+      expect(mic, findsOneWidget);
+      expect(send, findsNothing);
+      expect(bar.contains(tester.getCenter(mic)), isTrue);
+      expect((tester.getCenter(mic).dx < tester.getCenter(field).dx), arabic);
+      expect(
+        find.textContaining(
+          arabic ? 'سيتم إرسال نص سؤالك' : 'shares your question',
+        ),
+        findsNothing,
+      );
+      await tester.enterText(field, '   ');
+      await tester.pump();
+      expect(mic, findsOneWidget);
+      await tester.tap(mic);
+      expect(dictates, 1);
+      expect(sends, 0);
+      await tester.enterText(field, 'Help me study');
+      await tester.pump();
+      expect(mic, findsNothing);
+      expect(send, findsOneWidget);
+      expect(bar.contains(tester.getCenter(send)), isTrue);
+      expect(sends, 0);
+      await tester.tap(send);
+      expect(sends, 1);
+      await tester.enterText(field, '');
+      await tester.pump();
+      expect(mic, findsOneWidget);
+      expect(send, findsNothing);
+      expect(tester.takeException(), isNull);
+    });
   }
 
-  testWidgets('composer is disabled only while a request is loading', (
+  testWidgets('disabled controls and send progress do not offer mic or send', (
     tester,
   ) async {
     final controller = TextEditingController();
     addTearDown(controller.dispose);
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: MasariTheme.dark,
-        home: Scaffold(
-          body: MasariAssistantComposer(
-            controller: controller,
-            arabic: false,
-            loading: true,
-            onSend: () {},
+    Future<void> show({required bool loading, required bool enabled}) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: MasariAssistantComposer(
+              controller: controller,
+              arabic: false,
+              loading: loading,
+              enabled: enabled,
+              onSend: () => fail('Unexpected send'),
+              onDictate: () => fail('Unexpected mic'),
+            ),
           ),
         ),
-      ),
-    );
+      );
+    }
 
-    expect(tester.widget<TextField>(find.byType(TextField)).enabled, isFalse);
-    final sendButton = find.ancestor(
-      of: find.byTooltip('Ask AI'),
-      matching: find.byType(IconButton),
+    await show(loading: false, enabled: false);
+    expect(tester.widget<TextField>(find.byType(TextField)).enabled, false);
+    expect(
+      tester.widget<IconButton>(find.byType(IconButton)).onPressed,
+      isNull,
     );
-    expect(tester.widget<IconButton>(sendButton).onPressed, isNull);
+    await show(loading: true, enabled: true);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byType(IconButton), findsNothing);
   });
 }

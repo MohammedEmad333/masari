@@ -70,7 +70,8 @@ void main() {
       );
       final composer = find.byType(TextField);
       await tester.enterText(composer, 'Explain fractions');
-      final send = find.byTooltip(arabic ? 'اسأل المساعد' : 'Ask AI');
+      await tester.pump();
+      final send = find.byTooltip(arabic ? 'إرسال الرسالة' : 'Send message');
       await tester.tap(send);
       await tester.pumpAndSettle();
       expect(find.byType(MasariAssistantPrivacyNotice), findsOneWidget);

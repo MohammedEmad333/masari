@@ -29,8 +29,10 @@ internal class AssistantDictation(private val activity: Activity) : MethodChanne
     private var supportTimeout: Runnable? = null
     private var permissionPending = false
     private var readyForSpeech = false
+    private var speechBegan = false
+    private var speechEnded = false
     private val timeout = Runnable {
-        finish(if (readyForSpeech) "timeout" else "recognizer_not_ready", cancelRecognizer = true)
+        finish(dictationWatchdogStatus(readyForSpeech), cancelRecognizer = true)
     }
     private val permissionFocusTimeout = Runnable { finish("permission_focus_timeout") }
 
@@ -117,11 +119,16 @@ internal class AssistantDictation(private val activity: Activity) : MethodChanne
                     if (recognizer === local) readyForSpeech = true
                 }
                 override fun onBeginningOfSpeech() {
-                    if (recognizer === local) readyForSpeech = true
+                    if (recognizer === local) {
+                        readyForSpeech = true
+                        speechBegan = true
+                    }
                 }
                 override fun onRmsChanged(rmsdB: Float) = Unit
                 override fun onBufferReceived(buffer: ByteArray?) = Unit
-                override fun onEndOfSpeech() = Unit
+                override fun onEndOfSpeech() {
+                    if (recognizer === local) speechEnded = true
+                }
                 override fun onPartialResults(partialResults: Bundle?) = Unit
                 override fun onEvent(eventType: Int, params: Bundle?) = Unit
 
@@ -129,7 +136,7 @@ internal class AssistantDictation(private val activity: Activity) : MethodChanne
                     if (recognizer !== local) return
                     val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         ?.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
-                    if (text == null) finish("no_speech") else finish("ok", text)
+                    if (text == null) finish("empty_final_result") else finish("ok", text)
                 }
 
                 override fun onError(error: Int) {
@@ -236,7 +243,13 @@ internal class AssistantDictation(private val activity: Activity) : MethodChanne
         handler.removeCallbacks(permissionFocusTimeout)
         supportTimeout?.let(handler::removeCallbacks)
         supportTimeout = null
+        // Keep diagnostic state only long enough to return it to the active screen.
+        val selectedTag = listeningLocale?.toLanguageTag()
+        val started = speechBegan
+        val ended = speechEnded
         listeningLocale = null
+        speechBegan = false
+        speechEnded = false
         offeredTag = null
         val result = active
         active = null
@@ -253,6 +266,11 @@ internal class AssistantDictation(private val activity: Activity) : MethodChanne
             if (requestedLanguage != null) put("requestedLanguage", requestedLanguage)
             if (alternativeTag != null) put("alternativeTag", alternativeTag)
             if (alternativeLanguage != null) put("alternativeLanguage", alternativeLanguage)
+            if (status in DICTATION_NO_TEXT_STATUSES && selectedTag != null) {
+                put("selectedLanguageTag", selectedTag)
+                put("speechBegan", started)
+                put("speechEnded", ended)
+            }
         })
     }
 
@@ -264,7 +282,8 @@ internal class AssistantDictation(private val activity: Activity) : MethodChanne
 // Do not log or pass through a provider message or transcript for failures.
 internal fun dictationCallbackStatus(error: Int, ready: Boolean): String = when (error) {
     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "permission_denied"
-    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "no_speech"
+    SpeechRecognizer.ERROR_NO_MATCH -> "speech_no_match"
+    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "speech_input_timeout"
     SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> "language_unsupported"
     SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "language_unavailable"
     SpeechRecognizer.ERROR_SERVER_DISCONNECTED -> "service_disconnected"
@@ -272,3 +291,10 @@ internal fun dictationCallbackStatus(error: Int, ready: Boolean): String = when 
     SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_TOO_MANY_REQUESTS -> "busy"
     else -> if (ready) "recognition_failed" else "recognizer_not_ready"
 }
+
+internal val DICTATION_NO_TEXT_STATUSES = setOf(
+    "speech_input_timeout", "speech_no_match", "empty_final_result", "missing_final_result",
+)
+
+internal fun dictationWatchdogStatus(ready: Boolean): String =
+    if (ready) "missing_final_result" else "recognizer_not_ready"

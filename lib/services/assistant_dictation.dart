@@ -6,6 +6,7 @@ typedef DictationResult = ({
   String? requestedLanguage,
   String? alternativeTag,
   String? alternativeLanguage,
+  ({String languageTag, bool began, bool ended})? noTextDetails,
 });
 
 /// Android's on-device recognizer is the only implementation. Unsupported
@@ -21,6 +22,7 @@ class AssistantDictation {
     requestedLanguage: null,
     alternativeTag: null,
     alternativeLanguage: null,
+    noTextDetails: null,
   );
 
   Future<DictationResult> start({
@@ -37,12 +39,18 @@ class AssistantDictation {
         return item is String && item.isNotEmpty ? item : null;
       }
 
+      final tag = field('selectedLanguageTag');
+      final began = value?['speechBegan'];
+      final ended = value?['speechEnded'];
       return (
         status: field('status') ?? 'bridge_unavailable',
         text: field('text'),
         requestedLanguage: field('requestedLanguage'),
         alternativeTag: field('alternativeTag'),
         alternativeLanguage: field('alternativeLanguage'),
+        noTextDetails: tag != null && began is bool && ended is bool
+            ? (languageTag: tag, began: began, ended: ended)
+            : null,
       );
     } on MissingPluginException {
       return _unavailable;

@@ -12,9 +12,29 @@ typedef DictationResult = ({
 /// Android's on-device recognizer is the only implementation. Unsupported
 /// devices and missing local language models fall back to typing, not cloud.
 class AssistantDictation {
-  const AssistantDictation();
+  AssistantDictation();
 
   static const _channel = MethodChannel('moodle_reminder/assistant_dictation');
+  static final _previewCallbacks = <int, Future<void> Function(String)>{};
+  static int _nextPreviewSession = 0;
+  int? _previewSession;
+
+  static Future<void> _receivePreview(MethodCall call) async {
+    if (call.method != 'partial') return;
+    final args = call.arguments;
+    if (args is! Map) return;
+    final session = args['previewSession'];
+    final text = args['text'];
+    if (session is int && text is String) {
+      await _previewCallbacks[session]?.call(text);
+    }
+  }
+
+  void _forgetPreview(int? session) {
+    if (session == null) return;
+    _previewCallbacks.remove(session);
+    if (_previewSession == session) _previewSession = null;
+  }
 
   static const DictationResult _unavailable = (
     status: 'bridge_unavailable',
@@ -28,11 +48,22 @@ class AssistantDictation {
   Future<DictationResult> start({
     required bool arabic,
     String? installedAlternative,
+    Future<void> Function(String)? onPartial,
   }) async {
+    final int? session;
+    if (onPartial != null) {
+      session = ++_nextPreviewSession;
+      _previewSession = session;
+      _previewCallbacks[session] = onPartial;
+      _channel.setMethodCallHandler(_receivePreview);
+    } else {
+      session = null;
+    }
     try {
       final value = await _channel.invokeMapMethod<String, Object?>('start', {
         'language': arabic ? 'ar' : 'en',
         'installedAlternative': ?installedAlternative,
+        'previewSession': ?session,
       });
       String? field(String key) {
         final item = value?[key];
@@ -56,10 +87,13 @@ class AssistantDictation {
       return _unavailable;
     } on PlatformException {
       return _unavailable;
+    } finally {
+      _forgetPreview(session);
     }
   }
 
   Future<void> cancel() async {
+    _forgetPreview(_previewSession);
     try {
       await _channel.invokeMethod<void>('cancel');
     } on MissingPluginException {

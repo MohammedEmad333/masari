@@ -1,4 +1,9 @@
+import 'dart:ui' show IsolateNameServer;
 import 'package:flutter/widgets.dart';
+import '../app_controller.dart';
+import 'oracle_automatic_sync.dart';
+import 'oracle_account_client.dart';
+import 'unified_workspace.dart';
 import 'package:workmanager/workmanager.dart';
 
 import 'calendar_repository.dart';
@@ -16,7 +21,30 @@ void callbackDispatcher() {
 
     try {
       final repository = CalendarRepository();
+
+      // Reuse the UI isolate's session refresh queue while it is alive.
+      final ui = IsolateNameServer.lookupPortByName(
+        OracleAutomaticSync.workerPort,
+      );
+      if (ui != null) {
+        ui.send(null);
+        return true;
+      }
+      await UnifiedWorkspace.prepareStartup();
       await repository.migrateLegacyStorage();
+      final account = OracleAccountClient();
+      final controller = AppController(repository);
+      final cloud = OracleAutomaticSync(controller, account: account);
+      try {
+        if (await account.hasStoredSession()) {
+          await controller.initialize(restored: true);
+          cloud.enabled = true;
+          await cloud.sync();
+        }
+      } finally {
+        cloud.dispose();
+        controller.dispose();
+      }
       if (await repository.loadCalendarUrl() == null) return true;
 
       final calendar = await repository.sync();

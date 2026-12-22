@@ -1,3 +1,4 @@
+import { snapshot } from './unified_fixture.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
@@ -25,6 +26,7 @@ function fixture({ reserveRefresh, refreshSession, revokeRefreshSession } = {}) 
   const conversations = new Map();
   let enrolled = false;
   const handler = createOracleAccountHandler({
+    unified: {get: async id=>documents.get(id),write:async (id,data,n)=>{documents.set(id,{data,revision:n+1});return n+1;}},
     authenticate: async token => revoked.has(token) ? null :
       token === tokenA ? { uid: a } : token === tokenB ? { uid: b } : null,
     verifyGoogle: async token => {
@@ -339,4 +341,23 @@ test('conversation API rejects invalid IDs, unsafe titles and invalid message ro
  assert.equal((await f.request('POST','/v1/assistant/conversations',tokenA,{id:'bad',title:'x',createdAt:'2026-12-10T10:00:00Z'})).status,400);
  assert.equal((await f.request('POST','/v1/assistant/conversations',tokenA,{id,title:'https://secret.example',createdAt:'2026-12-10T10:00:00Z'})).status,400);
  assert.equal((await f.request('POST','/v1/assistant/conversations/'+id+'/messages',tokenA,{messages:[{id:'bad',role:'system',content:'unsafe',createdAt:'bad'}]})).status,400);
+});
+
+test('unified API binds owner and rejects malformed, unversioned and oversized input',async()=>{
+ const {request}=fixture();
+ const path='/v1/backups/unified';
+ const headers={'x-backup-revision':'0'};
+ const put=data=>request('PUT',path,tokenA,{data},headers);
+ assert.equal((await request('PUT',path,tokenA,{data:snapshot})).status,400);
+ for(const extra of [{account_id:b},{cookies:[]},{schema:2},{plans:[{}]},{theme:1},
+   {calendars:[{url:'https://example.org/?sesskey=x',label:''}]},
+   {courses:[{id:'1',name:'a',chapters:[{id:'2',name:'b',materials:[
+     {id:'3',title:'doc',isLink:false,value:'/private/doc.pdf'}]}]}]}]){
+   assert.equal((await put({...snapshot,...extra})).status,400);
+ }
+ assert.equal((await put({big:'a'.repeat(4194304)})).status,413);
+ assert.equal((await put(snapshot)).status,200);
+ assert.equal((await request('GET',path,tokenB)).status,404);
+ assert.deepEqual((await request('GET',path,tokenA)).body.data,snapshot);
+ assert.equal((await request('DELETE',path,tokenA,undefined,{'x-backup-revision':'1'})).status,200);
 });

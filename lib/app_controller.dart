@@ -89,7 +89,8 @@ class AppController extends ChangeNotifier {
       .where((deadline) => completedIds.contains(deadline.stableKey))
       .toList();
 
-  Future<void> initialize() async {
+  bool get updatingSources => busy || _syncInProgress;
+  Future<void> initialize({bool restored = false}) async {
     await _repository.migrateLegacyStorage();
 
     final results = await Future.wait<dynamic>([
@@ -128,6 +129,15 @@ class AppController extends ChangeNotifier {
     await _publishWidget();
     notifyListeners();
 
+    if (restored) {
+      error = null;
+      try {
+        await _rescheduleNotifications();
+      } catch (_) {
+        reminderSchedulingFailed = true;
+      }
+      return;
+    }
     if (calendarConnected ||
         apiConnected ||
         sessionDeadlines.isNotEmpty ||
@@ -142,7 +152,7 @@ class AppController extends ChangeNotifier {
         }
       } catch (exception) {
         // Android reminder permissions and scheduling are optional.
-        debugPrint('Could not initialize reminders: $exception');
+        debugPrint('Could not initialize reminders: ${exception.runtimeType}');
       }
     }
   }

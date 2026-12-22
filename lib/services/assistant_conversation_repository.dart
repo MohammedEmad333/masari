@@ -419,10 +419,10 @@ class AssistantConversationRepository {
 
   Future<AssistantConversation> _create({required bool arabic}) async {
     await _openForSignedInAccount();
-    final now = DateTime.now().toUtc();
+    final now = _accountTimestamp(DateTime.now());
     final item = AssistantConversation(
       id: _newUuid(),
-      title: arabic ? 'محادثة جديدة' : 'New conversation',
+      title: arabic ? 'دردشة جديدة' : 'New chat',
       createdAt: now,
       updatedAt: now,
       titleUpdatedAt: now,
@@ -515,6 +515,21 @@ class AssistantConversationRepository {
       throw const FormatException('Invalid conversation timestamp.');
     }
     return parsed.toUtc();
+  }
+
+  // Accounts serializes its JavaScript Date values at millisecond precision.
+  static DateTime _accountTimestamp(DateTime value) =>
+      DateTime.fromMillisecondsSinceEpoch(
+        value.millisecondsSinceEpoch,
+        isUtc: true,
+      );
+
+  static bool _matchesCreationTime(Object? responseTime, DateTime localTime) {
+    final remoteTime = _date(responseTime);
+    // Older encrypted archives can hold microseconds. Accept the exact instant
+    // or the one canonical server value, never a neighboring millisecond.
+    return remoteTime.isAtSameMomentAs(localTime) ||
+        remoteTime.isAtSameMomentAs(_accountTimestamp(localTime));
   }
 
   AssistantConversation _tombstone(
@@ -715,7 +730,7 @@ class AssistantConversationRepository {
 
       if (item.pendingCreate) {
         if (remote != null) {
-          if (!_date(remote['createdAt']).isAtSameMomentAs(item.createdAt)) {
+          if (!_matchesCreationTime(remote['createdAt'], item.createdAt)) {
             throw StateError(
               'Conversation create conflict could not be verified.',
             );
@@ -737,7 +752,7 @@ class AssistantConversationRepository {
               jsonDecode(response.body) as Map,
             );
             if (created['id'] != id ||
-                !_date(created['createdAt']).isAtSameMomentAs(item.createdAt)) {
+                !_matchesCreationTime(created['createdAt'], item.createdAt)) {
               throw StateError('Conversation create response did not match.');
             }
             remoteById[id] = created;
@@ -746,15 +761,16 @@ class AssistantConversationRepository {
             // A 409 is not success by itself. Verify that the authenticated
             // account already owns the same conversation and it is not deleted.
             final existing = await _fetchFullConversation(id, session);
-            if (existing != null && existing['deletedAt'] != null) {
+            if (existing != null &&
+                existing['id'] == id &&
+                existing['deletedAt'] != null) {
               _items[id] = _tombstone(existing, item);
               await _save();
               continue;
             }
             if (existing == null ||
-                !_date(
-                  existing['createdAt'],
-                ).isAtSameMomentAs(item.createdAt)) {
+                existing['id'] != id ||
+                !_matchesCreationTime(existing['createdAt'], item.createdAt)) {
               throw StateError(
                 'Conversation create conflict could not be verified.',
               );

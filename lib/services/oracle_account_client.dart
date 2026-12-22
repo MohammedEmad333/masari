@@ -243,7 +243,7 @@ class OracleAccountClient {
     http.Response response, {
     required bool requireRefresh,
   }) => OracleAccountSession.fromJson(
-    jsonDecode(response.body) as Map<String, dynamic>,
+    jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>,
     requireRefresh: requireRefresh,
   );
 
@@ -366,7 +366,9 @@ class OracleAccountClient {
       boundSession: boundSession,
     );
     if (response.statusCode != 200) throw StateError('Account unavailable.');
-    return Map<String, dynamic>.from(jsonDecode(response.body) as Map);
+    return Map<String, dynamic>.from(
+      jsonDecode(utf8.decode(response.bodyBytes)) as Map,
+    );
   }
 
   Future<Map<String, dynamic>> updateName(String name) async {
@@ -378,7 +380,9 @@ class OracleAccountClient {
     if (response.statusCode != 200) {
       throw StateError('Could not update profile.');
     }
-    return Map<String, dynamic>.from(jsonDecode(response.body) as Map);
+    return Map<String, dynamic>.from(
+      jsonDecode(utf8.decode(response.bodyBytes)) as Map,
+    );
   }
 
   Future<void> upload(String kind, Map<String, dynamic> payload) async {
@@ -403,13 +407,18 @@ class OracleAccountClient {
     );
     if (response.statusCode == 404) return (data: null, revision: 0);
     if (response.statusCode != 200) throw StateError('Restore failed.');
-    final body = Map<String, dynamic>.from(jsonDecode(response.body) as Map);
+    final body = Map<String, dynamic>.from(
+      jsonDecode(utf8.decode(response.bodyBytes)) as Map,
+    );
     final revision = body['revision'];
     if (revision is! int || revision < 1) {
       throw const FormatException('Invalid backup revision.');
     }
     return (
-      data: Map<String, dynamic>.from(body['data'] as Map),
+      data:
+          kind == 'unified' && body.containsKey('data') && body['data'] == null
+          ? null
+          : Map<String, dynamic>.from(body['data'] as Map),
       revision: revision,
     );
   }
@@ -445,7 +454,7 @@ class OracleAccountClient {
   }
 
   String _backupPath(String kind) {
-    if (kind != 'personal' && kind != 'calendar') {
+    if (kind != 'personal' && kind != 'calendar' && kind != 'unified') {
       throw ArgumentError.value(kind, 'kind', 'Unknown backup type');
     }
     return '/v1/backups/$kind';

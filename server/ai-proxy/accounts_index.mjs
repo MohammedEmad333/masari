@@ -1,3 +1,4 @@
+import { createUnifiedStore, UNIFIED_SCHEMA } from './unified_backup.mjs';
 // Standalone Oracle accounts service backed by Masari PostgreSQL.
 import http from 'node:http';
 import { readFileSync } from 'node:fs';
@@ -37,6 +38,7 @@ try {
   await pool.query(PAIRING_RATE_SCHEMA);
   await pool.query(ACCOUNT_DATA_SCHEMA);
   await pool.query(CONVERSATION_SCHEMA);
+  await pool.query(UNIFIED_SCHEMA);
 } catch (error) {
   await pool.end();
   throw error;
@@ -70,6 +72,7 @@ const handler = createOracleAccountHandler({
   reserveIdentity: sub => reserveIdentity('masari-accounts-google:' + sub),
   trustProxy: process.env.MASARI_TRUST_PROXY === 'true',
   store: createOracleAccountStore({ pool }),
+  unified: createUnifiedStore(pool, conversationEncryptionKey),
   conversations: createOracleConversationStore({ pool, encryptionKey: conversationEncryptionKey }),
 });
 const pruneSessions = async () => {

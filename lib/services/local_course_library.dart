@@ -1,3 +1,4 @@
+import 'unified_changes.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -120,6 +121,7 @@ class LocalCourseLibrary {
       flush: true,
     );
     await temp.rename(_index.path);
+    unifiedChanges.add(null);
   }
 
   /// Only accepts a local file produced by the platform picker.

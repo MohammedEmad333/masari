@@ -20,7 +20,7 @@ study plans, notes, private links, tokens or backup contents.
   Send action and network access.
 - Conversation history is separate from Masari task and calendar storage.
 
-## Conversation history (merged to main; not released or deployed)
+## Conversation history (production API deployed; Android acceptance pending)
 
 The implementation is merged into `main` at
 `8668bae5064c77a5eedffc409a2951c30e1d5a3e`. It adds account-scoped
@@ -29,11 +29,13 @@ key must be read from a protected host-only secret file; IDs and timestamps
 remain visible. This is encryption at rest, not end-to-end encryption: the
 Accounts API can decrypt history to build model context.
 
-A successful merge and CI run do not prove the production key has been
-provisioned, backed up or mounted, or that the production Accounts API has
-been deployed with conversation support. Follow the conversation-key gate
-in the [Oracle deployment runbook](../server/ai-proxy/ORACLE_DEPLOYMENT.md#conversation-encryption-key)
-before any production rollout.
+The [rollout handoff](HANDOFF_UNIFIED_BACKUP_PRODUCTION.md) records that the
+conversation-enabled Accounts API was deployed on December 17–18, 2026.
+The operator reported that protected key recovery passed, the key was mounted
+read-only and unauthenticated conversation requests returned HTTP 401. These
+checks do not prove signed-in history or cross-device recovery works. The
+v2.4.5 Android candidate is still unpublished. For future deployments, keep
+the [conversation-key gate](../server/ai-proxy/ORACLE_DEPLOYMENT.md#conversation-encryption-key).
 
 Flutter stores an account-scoped encrypted local snapshot using a device-bound
 key in Android Secure Storage. If an archive exists but its key is missing or
@@ -48,13 +50,10 @@ cursor pagination for conversation lists and long message histories. Explicit
 deletion clears local message content and server ciphertext while retaining a
 tombstone. There is no automatic expiry.
 
-The merged head passed automated Flutter format, analysis, tests, Android APK
-and AAB smoke builds, AI proxy Node.js CI and PostgreSQL integration CI.
-Real-device sign-in, offline recovery, cross-device pagination and
-synchronization, account switching and deletion checks remain release QA.
-The production key must also be provisioned and independently
-restore-tested before the Accounts API is deployed with this feature. This
-merge did not publish an app or deploy production services.
+Automated Flutter, proxy and PostgreSQL checks passed for the recorded
+candidate. Real-device sign-in, offline recovery, cross-device pagination and
+synchronization, account switching and deletion checks are still required.
+Record the results in the [v2.4.5 QA checklist](release-qa-v2.4.5.md).
 
 ## Server behavior
 

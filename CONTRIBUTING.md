@@ -16,15 +16,41 @@ The CI-pinned toolchain is Flutter 3.47.6 with Java 17. Use Dart 3.10 or newer.
 
 ```bash
 flutter pub get
-flutter run
+MASARI_CI_SMOKE_BUILD=true flutter run
 ```
 
 For the AI proxy, use Node.js 22 or newer:
 
 ```bash
+# From the repository root
 cd server/ai-proxy
+npm install --no-audit --no-fund --ignore-scripts --no-package-lock
 npm test
 ```
+
+There is no committed npm lockfile for this package. The install command
+matches the PostgreSQL CI job; `npm ci` cannot run on a clean clone.
+
+## Fresh-clone smoke checklist
+
+1. Check `flutter doctor -v`, `java -version` and `node --version` against
+   the required toolchain. Start an Android emulator or connect a disposable
+   device and check that it appears in `flutter devices`.
+2. From the repo root, run `flutter pub get` and the required Flutter checks
+   below. Start the app with `MASARI_CI_SMOKE_BUILD=true flutter run`.
+   Use a clean emulator or spare device, not an existing Play installation.
+   Without signing in, create a synthetic study task, restart the app, and
+   verify the task persists. Switch between English and Arabic and check RTL.
+3. From `server/ai-proxy`, install dependencies and run `npm test` as above.
+   If `MASARI_TEST_PG_URL` is unset, the database suite is skipped.
+4. Start an isolated, disposable PostgreSQL 17 database. From
+   `server/ai-proxy`, set `MASARI_TEST_PG_URL` to that database's connection
+   URI and run `node --test test/oracle_account_db.integration.test.mjs`.
+   Confirm the suite ran rather than skipped. Never use production, shared
+   staging, real account data, or production credentials. See the
+   [PostgreSQL CI job](.github/workflows/ai-proxy-ci.yml) for its setup.
+
+These are developer smoke checks, not release acceptance or deployment.
 
 ## Required Flutter checks
 

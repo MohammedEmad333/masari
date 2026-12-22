@@ -8,6 +8,7 @@ document before using it to make a release or production decision.
 
 | Document | Purpose | Status |
 | --- | --- | --- |
+| [Unified cloud backup and sync](UNIFIED_BACKUP.md) | API, migration, conflict handling and device validation | Proposed |
 | [Project overview](../README.md) | Current capabilities, installation, development and release overview | Current |
 | [Changelog](../CHANGELOG.md) | User-facing changes by release | Current |
 | [Contributing](../CONTRIBUTING.md) | Development checks and PR expectations | Current |
@@ -33,18 +34,23 @@ document before using it to make a release or production decision.
 | [Google Play publishing](GOOGLE_PLAY_PUBLISHING.md) | Package identity, signing, Play workflow and upload checklist |
 | [Oracle account migration](ORACLE_ACCOUNT_SYSTEM_MIGRATION.md) | Firebase-free architecture, session migration, database restore and rollback |
 | [Oracle AI deployment](ORACLE_AI_PROXY_DEPLOYMENT.md) | Production discovery, deployment, verification and rollback runbook |
-| [Oracle rollout](../server/ai-proxy/ORACLE_ACCOUNTS_ROLLOUT.md) | Staging/production rollout checklist |
-| [Oracle topology](../server/ai-proxy/ORACLE_DEPLOYMENT.md) | Recorded production/staging topology and operational safety |
+| [Oracle rollout](../server/ai-proxy/ORACLE_ACCOUNTS_ROLLOUT.md) | Production rollout and unified backup release gates |
+| [Oracle topology](../server/ai-proxy/ORACLE_DEPLOYMENT.md) | Recorded production topology, retired staging history and operational safety |
+| [Production rollout handoff](HANDOFF_UNIFIED_BACKUP_PRODUCTION.md) | Verified PR, encryption-key recovery, PostgreSQL backup and next guarded production steps |
 | [Oracle-only AI migration](../server/ai-proxy/ORACLE_ONLY_MIGRATION.md) | AI authentication and PostgreSQL quota request flow |
 | [AI proxy README](../server/ai-proxy/README.md) | Server runtime, privacy and test instructions |
 
 ## Current release QA
 
-- [v2.4.4 QA record](release-qa-v2.4.4.md): signed Android candidate,
-  CI, owner-reported device checks and production session evidence.
-  Official publication remains a separate approval and verification step.
+- [v2.4.5 QA record](release-qa-v2.4.5.md): candidate build 30, unified cloud
+  backup/sync scope, exact-commit CI evidence and outstanding release gates.
+  Not yet approved or published.
 
 ## Historical QA records
+
+- [v2.4.4 QA record](release-qa-v2.4.4.md): signed Android candidate,
+  CI, owner-reported device checks and production session evidence.
+  Retained for traceability; it is not evidence for v2.4.5.
 
 These records describe specific older release candidates. They are retained
 for traceability and are **not** current release gates:

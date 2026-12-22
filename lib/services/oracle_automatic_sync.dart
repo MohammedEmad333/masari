@@ -1,194 +1,278 @@
 import 'dart:async';
-import 'dart:convert';
+import 'dart:io';
+import 'dart:isolate';
+import 'dart:ui' show IsolateNameServer;
 
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../app_controller.dart';
-import '../models/deadline.dart';
+import 'local_course_library.dart';
 import 'oracle_account_client.dart';
-import 'oracle_account_session_store.dart';
-import 'oracle_personal_backup_codec.dart';
-import 'task_plan_repository.dart';
+import 'unified_backup_codec.dart';
+import 'unified_changes.dart';
+import 'unified_workspace.dart';
 
-/// Opt-in Oracle sync of personal tasks and plans. Existing local items win
-/// conflicts. Deletions do not propagate automatically in this first version.
+enum CloudState {
+  signedOut,
+  waiting,
+  syncing,
+  synced,
+  offline,
+  invalid,
+  failed,
+  conflict,
+}
+
 class OracleAutomaticSync {
-  OracleAutomaticSync(this.controller, {OracleAccountClient? account})
-    : _account = account ?? OracleAccountClient();
-
+  OracleAutomaticSync(
+    this.controller, {
+    OracleAccountClient? account,
+    LocalCourseLibrary? library,
+  }) : _account = account ?? OracleAccountClient(),
+       _library = library;
   final AppController controller;
   final OracleAccountClient _account;
-  final TaskPlanRepository _plans = const TaskPlanRepository();
-
-  static const preferenceKey = 'oracle_auto_sync_enabled_v1';
-  static const accountKey = 'oracle_auto_sync_account_id_v1';
-
+  LocalCourseLibrary? _library;
+  static const accountKey = UnifiedWorkspace.ownerKey;
+  final status = ValueNotifier(CloudState.signedOut);
+  DateTime? lastSuccess;
+  static const workerPort = 'masari.unified.worker';
+  ReceivePort? _port;
   bool enabled = false;
-  bool _running = false;
-  bool _queued = false;
-  String? _lastLocalState;
-  Timer? _foregroundTimer;
   bool _disposed = false;
+  bool _switching = false;
+  Timer? _timer;
+  Timer? _debounce;
+  StreamSubscription<void>? _changes;
+  Future<void>? _running;
+  Future<UnifiedWorkspace> _workspace() async => UnifiedWorkspace(
+    await SharedPreferences.getInstance(),
+    _library ??= await LocalCourseLibrary.open(),
+  );
 
   Future<void> initialize() async {
-    final prefs = await SharedPreferences.getInstance();
-    enabled = prefs.getBool(preferenceKey) ?? false;
-    if (!_disposed) setForeground(true);
+    enabled = await _account.hasStoredSession();
+    if (_disposed) return;
+    _port = ReceivePort()
+      ..listen((_) async {
+        if (_disposed || _switching) return;
+        await _running;
+        if (_disposed || _switching) return;
+        await controller.sync(silent: true);
+        await _tick();
+      });
+    IsolateNameServer.registerPortWithName(_port!.sendPort, workerPort);
+    if (enabled) {
+      status.value = CloudState.waiting;
+      final id = await _account.storedAccountId();
+      if (id != null) {
+        try {
+          final state = await (await _workspace()).read('base_$id');
+          lastSuccess = DateTime.tryParse(state?['time'] ?? '');
+        } catch (_) {
+          status.value = CloudState.failed;
+        }
+      }
+    }
+    if (_disposed) return;
+    _changes = unifiedChanges.stream.listen((_) => checkForChanges());
+    setForeground(true);
   }
 
-  /// Retry foreground cloud work once connectivity returns, even without a
-  /// new local edit. Nothing in the home screen waits for a tick to finish.
   void setForeground(bool active) {
-    _foregroundTimer?.cancel();
-    _foregroundTimer = null;
+    _timer?.cancel();
     if (!active || _disposed) return;
-    _foregroundTimer = Timer.periodic(
-      const Duration(minutes: 1),
-      (_) => unawaited(_foregroundTick()),
-    );
-    unawaited(_foregroundTick());
+    _timer = Timer.periodic(const Duration(minutes: 1), (_) => _tick());
+    unawaited(_tick());
   }
 
-  Future<void> _foregroundTick() async {
+  Future<void> _tick() async {
     await sync();
     try {
       await _account.flushPendingLogouts();
     } catch (_) {
-      // Keep durable revocations for a later tick if storage is unavailable.
+      // Retry on resume.
     }
-  }
-
-  Future<void> setEnabled(bool value) async {
-    final prefs = await SharedPreferences.getInstance();
-    if (!value) {
-      enabled = false;
-      await prefs.setBool(preferenceKey, false);
-      return;
-    }
-    final profile = await _account.profile();
-    final accountId = profile['accountId'];
-    if (accountId is! String || accountId.isEmpty) {
-      throw StateError('Invalid Oracle account.');
-    }
-    await prefs.setString(accountKey, accountId);
-    await prefs.setBool(preferenceKey, true);
-    enabled = true;
-    await sync();
   }
 
   Future<void> checkForChanges() async {
-    if (!enabled || _running || !controller.initialized) return;
-    final plans = await _plans.loadAll();
-    final fingerprint = jsonEncode({
-      'tasks': controller.manualDeadlines.map((e) => e.toJson()).toList(),
-      'plans': plans.map((key, value) => MapEntry(key, value.toJson())),
-    });
-    if (fingerprint == _lastLocalState) return;
-    await sync();
+    if (_disposed || !enabled || _switching) return;
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 900), () => sync());
+  }
+
+  Future<void> setEnabled(bool value) async {
+    _switching = true;
+    enabled = false;
+    _debounce?.cancel();
+    try {
+      await _running;
+      final w = await _workspace();
+      final id = value
+          ? await _account.storedAccountId()
+          : UnifiedWorkspace.guest;
+      if (id == null) throw OracleAccountSessionUnavailable();
+      for (var i = 0; controller.updatingSources && i < 300; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      if (controller.updatingSources) {
+        throw StateError('Calendar update in progress');
+      }
+      if (await w.switchTo(id)) await controller.initialize(restored: true);
+      lastSuccess = null;
+      enabled = value;
+      status.value = value ? CloudState.waiting : CloudState.signedOut;
+    } finally {
+      _switching = false;
+    }
+    if (value) unawaited(sync());
   }
 
   Future<void> sync() async {
-    if (_disposed || !enabled || !controller.initialized) return;
-    if (_running) {
-      _queued = true;
+    if (!enabled ||
+        _disposed ||
+        _switching ||
+        !controller.initialized ||
+        controller.updatingSources) {
       return;
     }
-    _running = true;
+    if (_running != null) {
+      await _running;
+      if (!_disposed && enabled) await checkForChanges();
+      return;
+    }
+    _running = _run();
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final storedAccountId = prefs.getString(accountKey);
-      if (storedAccountId == null) {
-        // A previously enabled setting must not upload to a new account.
-        enabled = false;
-        await prefs.setBool(preferenceKey, false);
-        return;
-      }
-      final session = await _account.ensureValidSession();
-      if (session == null || _disposed || !enabled) return;
-      final accountId =
-          session.accountId ??
-          (await _account.profile(boundSession: session))['accountId'];
-      if (accountId != storedAccountId) return;
-
-      // Re-read and merge after any concurrent device update (HTTP 409).
-      // Never overwrite another device's newer snapshot from a stale GET.
-      var saved = false;
-      for (var attempt = 0; attempt < 3; attempt++) {
-        if (!await _isBound(prefs, storedAccountId, session)) return;
-        final snapshot = await _account.downloadSnapshot(
-          'personal',
-          boundSession: session,
-        );
-        if (!await _isBound(prefs, storedAccountId, session)) return;
-        final remote = OraclePersonalBackupCodec.decode(snapshot.data);
-        final localPlans = await _plans.loadAll();
-        final localTasks = controller.manualDeadlines;
-        final existing = {for (final task in localTasks) task.stableKey: task};
-        final merged = <String, Deadline>{
-          for (final task in remote.tasks) task.stableKey: task,
-          ...existing,
-        };
-        for (final task in remote.tasks) {
-          if (!existing.containsKey(task.stableKey)) {
-            await controller.saveManualDeadline(task);
-          }
-        }
-        final combinedPlans = {...remote.plans, ...localPlans};
-        for (final entry in remote.plans.entries) {
-          if (!localPlans.containsKey(entry.key)) {
-            await _plans.save(entry.value);
-          }
-        }
-        // A refresh or account change invalidates this operation's pinned
-        // bearer. The next sync starts over with a fresh snapshot.
-        if (!await _isBound(prefs, storedAccountId, session)) return;
-        saved = await _account.uploadIfCurrent(
-          'personal',
-          OraclePersonalBackupCodec.prepare(
-            manualTasks: merged.values.toList(),
-            plans: combinedPlans,
-          ),
-          revision: snapshot.revision,
-          boundSession: session,
-        );
-        if (saved) {
-          _lastLocalState = jsonEncode({
-            'tasks': controller.manualDeadlines.map((e) => e.toJson()).toList(),
-            'plans': combinedPlans.map(
-              (key, value) => MapEntry(key, value.toJson()),
-            ),
-          });
-          break;
-        }
-      }
-      if (!saved) {
-        // Another device keeps winning the race; preserve local edits.
-        throw StateError('Oracle backup conflict');
-      }
-    } catch (_) {
-      // Offline/expired sessions must never prevent local edits.
+      await _running;
     } finally {
-      _running = false;
-      if (_queued) {
-        _queued = false;
-        unawaited(sync());
-      }
+      _running = null;
     }
   }
 
-  Future<bool> _isBound(
-    SharedPreferences prefs,
-    String accountId,
-    OracleAccountSession session,
-  ) async =>
-      !_disposed &&
-      enabled &&
-      prefs.getString(accountKey) == accountId &&
-      await _account.isCurrent(session);
+  Future<void> _run() async {
+    status.value = CloudState.syncing;
+    try {
+      final session = await _account.ensureValidSession();
+      if (session == null) throw OracleAccountSessionUnavailable();
+      final id =
+          session.accountId ??
+          (await _account.profile(boundSession: session))['accountId']
+              as String;
+      final w = await _workspace();
+      if (_disposed || !enabled || !await _account.isCurrent(session)) return;
+      if (w.owner != null && w.owner != id) {
+        status.value = CloudState.failed;
+        return;
+      }
+      if (await w.switchTo(id)) await controller.initialize(restored: true);
+      Future<bool> bound() async =>
+          !_disposed &&
+          enabled &&
+          !_switching &&
+          w.owner == id &&
+          await _account.isCurrent(session);
+      final state = await w.read('base_$id');
+      lastSuccess = DateTime.tryParse(state?['time'] ?? '');
+      final base = state?['data'] as Snapshot?;
+      for (var attempt = 0; attempt < 3; attempt++) {
+        if (!await bound()) return;
+        final remote = await _account.downloadSnapshot(
+          'unified',
+          boundSession: session,
+        );
+        if (!await bound()) return;
+        if (remote.revision < (state?['revision'] ?? 0)) {
+          throw StateError('Remote revision regressed');
+        }
+        final local = await w.snapshot();
+        Snapshot merged;
+        if (remote.revision == 0) {
+          final old = await _account.downloadSnapshot(
+            'personal',
+            boundSession: session,
+          );
+          merged = UnifiedBackupCodec.merge(
+            null,
+            UnifiedBackupCodec.migratePersonal(old.data),
+            local,
+          );
+        } else if (remote.data == null) {
+          // Never republish an old account archive over a remote deletion.
+          merged = base == null
+              ? UnifiedBackupCodec.empty()
+              : UnifiedBackupCodec.merge(
+                  base,
+                  local,
+                  UnifiedBackupCodec.empty(),
+                );
+        } else {
+          merged = UnifiedBackupCodec.merge(base, local, remote.data!);
+        }
+        if (!await bound()) return;
+        var revision = remote.revision;
+        if (!UnifiedBackupCodec.same(
+              merged,
+              remote.data ?? UnifiedBackupCodec.empty(),
+            ) ||
+            revision == 0) {
+          final saved = await _account.uploadIfCurrent(
+            'unified',
+            merged,
+            revision: revision,
+            boundSession: session,
+          );
+          if (!saved) continue;
+          revision++;
+        }
+        if (!await bound()) return;
+        final latest = await w.snapshot();
+        if (controller.updatingSources || !await bound()) return;
+        final result = UnifiedBackupCodec.merge(local, latest, merged);
+        if (!UnifiedBackupCodec.same(result, latest)) {
+          await w.apply(id, result);
+          await controller.initialize(restored: true);
+        }
+        if (!await bound()) return;
+        final now = DateTime.now().toUtc();
+        await w.write('base_$id', {
+          'data': merged,
+          'revision': revision,
+          'time': now.toIso8601String(),
+        });
+        lastSuccess = now;
+        status.value = CloudState.synced;
+        if (!UnifiedBackupCodec.same(merged, result)) await checkForChanges();
+        return;
+      }
+      status.value = CloudState.conflict;
+    } on OracleAccountSessionUnavailable {
+      status.value = CloudState.signedOut;
+    } on http.ClientException {
+      status.value = CloudState.offline;
+    } on SocketException {
+      status.value = CloudState.offline;
+    } on TimeoutException {
+      status.value = CloudState.offline;
+    } on FormatException {
+      status.value = CloudState.invalid;
+    } catch (_) {
+      status.value = CloudState.failed;
+    } finally {
+      if (status.value == CloudState.syncing) status.value = CloudState.waiting;
+    }
+  }
 
   void dispose() {
     _disposed = true;
-    _foregroundTimer?.cancel();
+    if (_port != null) {
+      IsolateNameServer.removePortNameMapping(workerPort);
+      _port!.close();
+    }
+    _timer?.cancel();
+    _debounce?.cancel();
+    _changes?.cancel();
     _account.dispose();
   }
 }

@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:moodle_reminder/models/deadline.dart';
 import 'package:moodle_reminder/services/calendar_repository.dart';
+import 'package:moodle_reminder/services/unified_changes.dart';
 
 class _ChunkedCalendarClient extends http.BaseClient {
   _ChunkedCalendarClient(this.chunks);
@@ -40,6 +41,51 @@ void main() {
   tearDown(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, null);
+  });
+
+  test(
+    'calendar and study mutations publish automatic unified-sync changes',
+    () async {
+      final events = unifiedChanges.stream.take(4).toList();
+      final repository = CalendarRepository();
+      await repository.saveCalendarUrl(
+        'https://moodle.example.edu/calendar.ics',
+      );
+      await repository.saveManualDeadlines([
+        Deadline(uid: 'manual', title: 'Homework', due: DateTime.utc(2030)),
+      ]);
+      await repository.saveReminderOffsets([24, 6, 1]);
+      await repository.saveLocale('ar');
+      expect(await events, hasLength(4));
+    },
+  );
+
+  test('late calendar response never writes into a switched account', () async {
+    final prefs = await SharedPreferences.getInstance();
+    const key = 'oracle_auto_sync_account_id_v1';
+    await prefs.setString(key, 'A');
+    final client = MockClient((_) async {
+      await prefs.setString(key, 'B');
+      return http.Response(
+        'BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a-only\n'
+        'SUMMARY:Private\nDTSTART:20300504T100000Z\nEND:VEVENT\nEND:VCALENDAR',
+        200,
+      );
+    });
+    addTearDown(client.close);
+    final repo = CalendarRepository(client: client);
+    await expectLater(
+      repo.sync(calendarUrl: 'https://example.org/calendar.ics'),
+      throwsA(
+        isA<CalendarSyncException>().having(
+          (e) => e.message,
+          'message',
+          contains('source changed'),
+        ),
+      ),
+    );
+    expect(await repo.loadCalendarUrl(), isNull);
+    expect(await repo.loadCachedDeadlines(), isEmpty);
   });
 
   test('private Moodle feeds require HTTPS before any network request', () async {

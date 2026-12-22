@@ -49,8 +49,8 @@ class MasariMoreQuickAccess extends StatelessWidget {
           title: Text(tr('Cloud backup', 'النسخ الاحتياطي السحابي')),
           subtitle: Text(
             tr(
-              'Review and restore saved backups',
-              'عرض النسخ المحفوظة واستعادتها',
+              'Check automatic sync and last backup',
+              'حالة المزامنة التلقائية وآخر نسخة',
             ),
           ),
           trailing: Icon(

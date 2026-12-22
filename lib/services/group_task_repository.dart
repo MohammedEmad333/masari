@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'unified_changes.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -58,5 +59,6 @@ class GroupTaskRepository {
       jsonEncode(groups.map((group) => group.toJson()).toList()),
     );
     if (!saved) throw StateError('Unable to save group tasks');
+    unifiedChanges.add(null);
   }
 }

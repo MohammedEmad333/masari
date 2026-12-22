@@ -1,3 +1,5 @@
+import { snapshot } from './unified_fixture.mjs';
+import { createUnifiedStore, UNIFIED_SCHEMA } from '../unified_backup.mjs';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 // Database driver is intentionally loaded only in the dedicated PG CI job.
@@ -31,6 +33,7 @@ if (!databaseUrl) {
     await pool.query(GOOGLE_OIDC_ACCOUNT_SCHEMA);
     await pool.query(ACCOUNT_DATA_SCHEMA);
     await pool.query(CONVERSATION_SCHEMA);
+    await pool.query(UNIFIED_SCHEMA);
     await pool.query(DEVICE_SESSION_MIGRATION);
     await pool.query(PAIRING_RATE_SCHEMA);
     sessions = createOracleSessions({ pool });
@@ -38,6 +41,29 @@ if (!databaseUrl) {
     conversations = createOracleConversationStore({ pool, encryptionKey: Buffer.alloc(32, 0x5a) });
     alice = await sessions.createAccount();
     bob = await sessions.createAccount();
+  });
+
+  test('unified ciphertext, owner isolation, CAS, tombstone and erasure', async () => {
+    const owner = await sessions.createAccount();
+    const backups = createUnifiedStore(pool, Buffer.alloc(32, 2));
+    assert.equal(await backups.write(owner, snapshot, 0), 1);
+    assert.deepEqual(await backups.get(owner), {revision:1,data:snapshot});
+    assert.equal(await backups.get(bob), null);
+    const {rows:[row]} = await pool.query('SELECT * FROM masari_account_unified_backups WHERE account_id=$1',[owner]);
+    assert.equal(row.nonce.length, 12);
+    assert.equal(row.auth_tag.length, 16);
+    for (const secret of ['synthetic','example-only-secret','example.org']) {
+      assert.equal(row.ciphertext.includes(secret), false);
+    }
+    await assert.rejects(createUnifiedStore(pool, Buffer.alloc(32, 3)).get(owner));
+    const race = await Promise.allSettled([1,2].map(()=>backups.write(owner,snapshot,1)));
+    assert.equal(race.filter(x=>x.status==='fulfilled').length,1);
+    assert.equal(await backups.write(owner,null,2),3);
+    assert.deepEqual(await backups.get(owner),{revision:3,data:null});
+    await assert.rejects(backups.write(owner,snapshot,0),BackupConflictError);
+    await store.deleteAccount(owner);
+    assert.equal(await backups.get(owner),null);
+    await assert.rejects(backups.write(owner,snapshot,0),BackupConflictError);
   });
 
   after(async () => {

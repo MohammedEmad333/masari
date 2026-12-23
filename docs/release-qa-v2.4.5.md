@@ -99,21 +99,52 @@ secret-manager references, image identifiers and archive locators in the
 private operations record. See the [handoff](HANDOFF_UNIFIED_BACKUP_PRODUCTION.md).
 
 The dedicated staging environment was retired. Use synthetic data and a
-separate disposable PostgreSQL instance with a test key for the remaining
-restore and rollback drill. Never restore over production.
+separate disposable PostgreSQL instance with a test key for any further
+drill. Never restore over production.
+
+### Local restore and rollback drill — 2026-12-24
+
+Run on a developer machine with container images built from this branch and
+from `cd3abe7` (the rollback reference in the repository template),
+PostgreSQL 17, synthetic data and a disposable key, on a network without
+internet access.
+
+- **Restore passed.** A custom-format dump restored into a second instance
+  with all 13 tables identical. Unified snapshots and conversations decrypted
+  with a copy of the key. A wrong key and another account's ciphertext were
+  rejected.
+- **Large snapshot passed on the server.** A 3.97 MiB snapshot was saved and
+  restored, and an oversized one was rejected. Phone performance is untested.
+- **Rollback and roll-forward passed.** The older server ran on the newer
+  schema. Sessions, legacy backups and unified ciphertext were preserved, and
+  unified writes resumed after rolling forward.
+- **Found and fixed:** deleting an account while the older server was active
+  left its encrypted unified backup behind. Commit `5eab875` clears data left
+  for deleted accounts at startup and hourly. The rows remain until the newer
+  server runs again.
+- **Open:** see the
+  [older-backup restore risk](UNIFIED_BACKUP.md#restoring-an-older-server-backup).
+
+Not covered: the production host, key, backup archive, active Compose
+definition or retained rollback image.
 
 ## Signed Android QA APK — available as of 2026-12-24
 
 The [signed QA run](https://github.com/MohammedEmad333/masari/actions/runs/51462038322)
 passed at `2ba0265f846af637a9bbcc12b6f1b170f3714a9f`. The artifact is
 `masari-oracle-accounts-ai-test-apk`, listed to expire at **2027-01-06 23:26 UTC**.
-Download it after confirming that only Markdown changed since that commit. A
+Download it after confirming that only documentation and `server/` changed
+since that commit; neither is part of the APK. A
 new build is needed if the artifact becomes unavailable or candidate code
 changes. The earlier PR #224 APK does not contain the combined code. This APK
 is only for QA; it is not a published GitHub release or Play upload.
 
 ## Distribution gates — pending
 
+- Resolve the older-backup restore risk, or have the owner explicitly accept
+  it, before release.
+- Deploy the deleted-account cleanup to the production Accounts API with
+  separate authorization.
 - Keep PR #234 open as a draft until the release gates are satisfied and the
   owner explicitly approves the final PR state.
 - Verify formatting, analysis, tests, APK/AAB smoke builds and AI Proxy

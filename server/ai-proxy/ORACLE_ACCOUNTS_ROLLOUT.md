@@ -133,6 +133,12 @@ replace only the application container. Never delete or recreate the
 PostgreSQL volume. Never run `docker compose down -v`, `docker volume rm`,
 or `docker system prune` during deployment.
 
+An older image does not know about newer tables. If an account is deleted
+while it is active, encrypted unified backups, conversations and the privacy
+acknowledgment remain until the current image runs again. It clears them at
+startup and hourly. Before restoring an older database backup, read
+[the restore risk](../../docs/UNIFIED_BACKUP.md#restoring-an-older-server-backup).
+
 For refresh-token rollout, follow the encrypted backup, isolated restore and
 compatibility checks in the [Oracle deployment runbook](ORACLE_DEPLOYMENT.md#session-rollout-and-backup-verification).
 

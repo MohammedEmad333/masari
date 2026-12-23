@@ -57,6 +57,24 @@ Re-read after 409 up to three attempts per cycle. Reconcile edits made
 during network I/O before installing. Leave failed transfers for retry.
 A missing or regressed remote revision after a known save requires investigation.
 
+### Restoring an older server backup
+
+This is an open risk found by code review on 2026-12-24. It has not been
+reproduced in the app.
+
+Restoring PostgreSQL to an earlier point can put an account's server revision
+below the one a device last saved. That device stops syncing with
+`Remote revision regressed` and keeps its local data. If another device then
+pushes the server to or past that revision, the first device merges again.
+Items in its base but missing from the restored copy look like remote
+deletions and can be removed locally.
+
+Until there is a tested recovery path, do not restore an older database over
+production while devices can sync. Do not raise revisions by hand: the
+revision is part of the encryption's authenticated data, and a higher number
+would trigger the same merge. After any restore, check that a real snapshot
+decrypts, because `/health` also returns 200 with the wrong key.
+
 Before first binding keep a secure original snapshot. Sign-out parks the
 account workspace and activates a separate guest workspace. Later guest
 edits stay there. Switch back with the same account to recover local paths

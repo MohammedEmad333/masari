@@ -20,7 +20,7 @@ operator to verify those references before any approved production work.
   **2027-01-06 23:26 UTC**). It is for QA, not distribution.
 - Do not use the earlier APK from PR #224. It predates the combined code.
 - Before testing, compare the live PR head with the commit above. The APK
-  stays valid if only Markdown changed. If the artifact is unavailable or
+  stays valid if only documentation or `server/` changed. If the artifact is unavailable or
   other files changed, run the manual
   [Google Oracle test APK workflow](https://github.com/MohammedEmad333/masari/actions/workflows/google-oracle-test-apk.yml)
   on the reviewed branch and verify the new result.
@@ -62,9 +62,12 @@ encryption. AI conversations use a separate encrypted store. See the
    English/Arabic and reminders, legacy backup compatibility, and separate
    AI conversation history. Record results against the
    [v2.4.5 QA checklist](release-qa-v2.4.5.md).
-2. Complete an isolated PostgreSQL restore and application rollback drill
-   using synthetic data and a disposable test key. Do not restore over
-   production, rerun the live migration or inspect real user content.
+2. Resolve or explicitly accept the
+   [older-backup restore risk](UNIFIED_BACKUP.md#restoring-an-older-server-backup).
+   The isolated [restore and rollback drill](release-qa-v2.4.5.md#local-restore-and-rollback-drill--2026-12-24)
+   ran on 2026-12-24 with synthetic data. Confirm that the retained production
+   rollback image matches the tested version. Do not restore over production,
+   rerun the live migration or inspect real user content.
 3. Keep ADR 0005 proposed and the PR in draft until acceptance is complete.
    Recheck CI on the final head and obtain explicit merge approval. A green
    merge to `main` can trigger automatic publication of a signed GitHub APK.

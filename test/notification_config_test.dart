@@ -48,7 +48,7 @@ void main() {
       'lib/services/notification_service.dart',
     ).readAsStringSync();
 
-    expect(pubspec, contains('flutter_local_notifications: ^23.0.0'));
+    expect(pubspec, contains('flutter_local_notifications: ^23.2.0'));
     expect(gradle, contains('compileSdk = 37'));
     expect(gradle, contains('targetSdk = 36'));
     expect(settings, contains('version "9.1.1"'));

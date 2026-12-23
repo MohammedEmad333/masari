@@ -1,7 +1,9 @@
 # Masari unified backup and production handoff
 
-Updated 2026-12-20. [PR #224](https://github.com/MohammedEmad333/masari/pull/224)
-is a draft for Android `2.4.5+30`. It is not merged, tagged, published or
+Updated 2026-12-24. [PR #234](https://github.com/MohammedEmad333/masari/pull/234)
+is the draft for Android `2.4.5+30`. It combines the unified backup work from
+PR #224 (closed as superseded) with current `main`, conversation recovery
+and on-device dictation. It is not merged, tagged, published or
 uploaded to Play. The latest published app remains
 [v2.4.4](https://github.com/MohammedEmad333/masari/releases/tag/v2.4.4).
 
@@ -12,16 +14,14 @@ operator to verify those references before any approved production work.
 
 ## Use the existing signed QA APK
 
-- The [signed QA run](https://github.com/MohammedEmad333/masari/actions/runs/50276956207)
-  passed for `e4bfaa6830503e7cb87bc0849300c561fbb7480d`.
+- The [signed QA run](https://github.com/MohammedEmad333/masari/actions/runs/51462038322)
+  passed for `2ba0265f846af637a9bbcc12b6f1b170f3714a9f`.
   Download `masari-oracle-accounts-ai-test-apk` (listed expiry:
-  **2027-01-01 10:40 UTC**). It is for QA, not distribution.
-- Only Markdown changed between that build and review baseline
-  `3a1b8cad355f3c330767fbb5ddd7d75c71092506`. Its
-  [Flutter CI](https://github.com/MohammedEmad333/masari/actions/runs/50277114158)
-  and [Proxy/PostgreSQL CI](https://github.com/MohammedEmad333/masari/actions/runs/50277114176)
-  passed. Check the live PR head and compare the source before reusing the APK.
-  If the artifact is unavailable or the source changes, use the manual
+  **2027-01-06 23:26 UTC**). It is for QA, not distribution.
+- Do not use the earlier APK from PR #224. It predates the combined code.
+- Before testing, compare the live PR head with the commit above. The APK
+  stays valid if only Markdown changed. If the artifact is unavailable or
+  other files changed, run the manual
   [Google Oracle test APK workflow](https://github.com/MohammedEmad333/masari/actions/workflows/google-oracle-test-apk.yml)
   on the reviewed branch and verify the new result.
 - Install on clean or spare Android hardware. Do not overwrite an existing

@@ -156,7 +156,7 @@ operator verified that its stopped Accounts/PostgreSQL containers and
 `masari-accounts-pr171_stage_pgdata` volume were removed, while the production
 containers and `masari-refresh-restore-check` retained their original
 identities and states. No dedicated Masari staging Compose stack or DNS
-record is maintained for PR #224. Do not expect or recreate the old staging
+record is maintained for PR #234. Do not expect or recreate the old staging
 containers or volume. Use disposable isolated PostgreSQL instances and
 synthetic data for database restore drills; do not connect them to production.
 

@@ -2,14 +2,15 @@
 
 > Status: release candidate only. Not approved for production and not
 > published. This record covers the unified account backup/sync candidate
-> prepared in PR #224. Physical-device acceptance remains outstanding.
+> prepared in PR #234. Physical-device acceptance remains outstanding.
 
 ## Candidate
 
 - Candidate version: `2.4.5+30`.
 - Android application ID: `com.mohammedemad333.masari`.
-- Source branch: `feat/unified-account-cloud-sync`.
-- Pull request: [PR #224](https://github.com/MohammedEmad333/masari/pull/224).
+- Source branch: `rc/masari-2.4.5-combined`.
+- Pull request: [PR #234](https://github.com/MohammedEmad333/masari/pull/234). It supersedes PR #224
+  (`feat/unified-account-cloud-sync`), which was closed without merging.
 - Previous published release: [v2.4.4](https://github.com/MohammedEmad333/masari/releases/tag/v2.4.4).
 - The Flutter Gradle configuration reads `versionCode` and `versionName`
   from the Flutter project version; no separate Android version constant is
@@ -28,39 +29,28 @@
 - Preserve the legacy personal and passphrase-encrypted calendar backup
   endpoints for compatible clients.
 - Trigger foreground automatic sync from calendar and study-data changes.
+- Show Study Assistant history as it loads, protect the current chat on
+  account switch and recover queued conversation changes.
+- Add on-device dictation to the assistant composer on supported devices.
 - Server-side encryption at rest is not end-to-end encryption; the Accounts
   service can decrypt snapshots.
 
 ## Automated verification
 
-The implementation head before the version-only release-preparation commit
-was `b6ba023f226d9a07e168916a7ca8168a51b86ab0`. Its exact-commit workflows
-passed:
+The combined candidate source is
+`2ba0265f846af637a9bbcc12b6f1b170f3714a9f`, which includes `main` through PR #233
+(`flutter_local_notifications` 23.2.0). On that commit:
 
-- [Flutter CI](https://github.com/MohammedEmad333/masari/actions/runs/49599792595):
-  formatting, analysis, Flutter tests, Android APK smoke build and temporary
-  key Google Play AAB smoke build all passed.
-- [Masari AI Proxy CI](https://github.com/MohammedEmad333/masari/actions/runs/49599792604):
-  verification and PostgreSQL integration passed.
+- The [signed QA run](https://github.com/MohammedEmad333/masari/actions/runs/51462038322)
+  passed formatting, analysis, Flutter tests and the signed APK build.
+- [Flutter CI](https://github.com/MohammedEmad333/masari/actions/runs/51462018092)
+  passed, including APK and temporary-key AAB smoke builds.
+- [Masari AI Proxy CI](https://github.com/MohammedEmad333/masari/actions/runs/51462018204)
+  passed, including PostgreSQL integration.
 
-The version-preparation commit changed Flutter version metadata and
-release documentation. Its first CI run exposed a stale assertion in
-`test/release_signing_config_test.dart` that still expected 2.4.4. The
-assertion was updated to require version 2.4.5 and build number 30.
-
-On candidate source commit
-`3550ee03ed456d768eb42da5df94135f4bee0124`, formatting, analysis and the
-Flutter test suite passed. Its Android APK smoke-build step was cancelled
-after a later documentation-only push superseded that PR head; this was a
-workflow cancellation, not a reported build failure. The temporary-key AAB
-smoke step did not run. AI Proxy verification, PostgreSQL integration,
-Compose validation and container smoke build passed on that source commit.
-
-The QA-documentation follow-up then triggered another PR-head workflow.
-Use the latest checks displayed on [PR #224](https://github.com/MohammedEmad333/masari/pull/224)
-for the current candidate. This QA record is not a release sign-off: the
-final PR head must pass Flutter CI, including APK and temporary-key AAB smoke
-builds, and AI Proxy CI before the candidate can advance.
+Use the latest checks displayed on [PR #234](https://github.com/MohammedEmad333/masari/pull/234)
+for the current head. This QA record is not a release sign-off: the final PR
+head must pass Flutter CI and AI Proxy CI before the candidate can advance.
 
 ## Physical-device acceptance — pending
 
@@ -89,6 +79,12 @@ from source inspection alone.
 9. Use a large supported synthetic snapshot to record upload/restore time
    and responsiveness. Interrupt an in-flight sync and restart the app;
    confirm retry works and the two devices converge after concurrent edits.
+10. Test dictation in Arabic and English on a supported device: words appear
+    after the current draft, Send stays disabled while listening, and Cancel
+    keeps the draft unchanged. Also deny the microphone permission and try an
+    unsupported device if one is available.
+11. Confirm scheduled reminders fire on time, including after a reboot, with
+    `flutter_local_notifications` 23.2.0.
 
 ## Server recovery and rollout gates
 
@@ -106,20 +102,19 @@ The dedicated staging environment was retired. Use synthetic data and a
 separate disposable PostgreSQL instance with a test key for the remaining
 restore and rollback drill. Never restore over production.
 
-## Signed Android QA APK — available as of 2026-12-20
+## Signed Android QA APK — available as of 2026-12-24
 
-The [signed QA run](https://github.com/MohammedEmad333/masari/actions/runs/50276956207)
-passed at `e4bfaa6830503e7cb87bc0849300c561fbb7480d`. The artifact is
-`masari-oracle-accounts-ai-test-apk`, listed to expire at **2027-01-01 10:40 UTC**.
-Only Markdown changed between that build and the reviewed PR head
-`3a1b8cad355f3c330767fbb5ddd7d75c71092506`. Download that APK after confirming
-it still matches the candidate source. A new build is needed only if the
-artifact becomes unavailable or candidate code changes. This APK is only for
-QA; it is not a published GitHub release or Play upload.
+The [signed QA run](https://github.com/MohammedEmad333/masari/actions/runs/51462038322)
+passed at `2ba0265f846af637a9bbcc12b6f1b170f3714a9f`. The artifact is
+`masari-oracle-accounts-ai-test-apk`, listed to expire at **2027-01-06 23:26 UTC**.
+Download it after confirming that only Markdown changed since that commit. A
+new build is needed if the artifact becomes unavailable or candidate code
+changes. The earlier PR #224 APK does not contain the combined code. This APK
+is only for QA; it is not a published GitHub release or Play upload.
 
 ## Distribution gates — pending
 
-- Keep PR #224 open as a draft until the release gates are satisfied and the
+- Keep PR #234 open as a draft until the release gates are satisfied and the
   owner explicitly approves the final PR state.
 - Verify formatting, analysis, tests, APK/AAB smoke builds and AI Proxy
   PostgreSQL CI on the final candidate source commit.

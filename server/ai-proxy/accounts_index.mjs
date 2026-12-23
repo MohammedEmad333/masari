@@ -58,6 +58,7 @@ const reserveClient = createPairingRateLimiter({
 const reserveIdentity = createPairingRateLimiter({
   pool, maxAttempts: 5, windowSeconds: 60,
 });
+const store = createOracleAccountStore({ pool });
 const handler = createOracleAccountHandler({
   authenticate: sessions.authenticate,
   revokeSession: async token => {
@@ -71,7 +72,7 @@ const handler = createOracleAccountHandler({
   reserveClient: identity => reserveClient('masari-accounts-google-ip:' + identity),
   reserveIdentity: sub => reserveIdentity('masari-accounts-google:' + sub),
   trustProxy: process.env.MASARI_TRUST_PROXY === 'true',
-  store: createOracleAccountStore({ pool }),
+  store,
   unified: createUnifiedStore(pool, conversationEncryptionKey),
   conversations: createOracleConversationStore({ pool, encryptionKey: conversationEncryptionKey }),
 });
@@ -83,8 +84,16 @@ const pruneSessions = async () => {
     process.stderr.write('Masari session cleanup failed\n');
   }
 };
-void pruneSessions();
-setInterval(pruneSessions, 60 * 60 * 1000).unref();
+const purgeDeletedAccounts = async () => {
+  try {
+    await store.purgeDeletedAccounts();
+  } catch {
+    process.stderr.write('Masari deleted-account cleanup failed\n');
+  }
+};
+const cleanUp = () => Promise.all([pruneSessions(), purgeDeletedAccounts()]);
+void cleanUp();
+setInterval(cleanUp, 60 * 60 * 1000).unref();
 
 const host = process.env.HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 8098);

@@ -66,6 +66,35 @@ if (!databaseUrl) {
     await assert.rejects(backups.write(owner,snapshot,0),BackupConflictError);
   });
 
+  test('data left by an older server is purged for deleted accounts only', async () => {
+    const [deleted, active] = [await sessions.createAccount(), await sessions.createAccount()];
+    const backups = createUnifiedStore(pool, Buffer.alloc(32, 2));
+    const createdAt = new Date('2026-12-10T10:00:00.000Z');
+    for (const owner of [deleted, active]) {
+      const id = randomUUID();
+      await backups.write(owner, snapshot, 0);
+      await conversations.createConversation(owner, { id, title: 'Chat', createdAt });
+      await conversations.appendMessages(owner, id, [
+        { id: randomUUID(), role: 'user', content: 'Message', createdAt },
+      ]);
+      await store.acceptAssistantPrivacy(owner);
+    }
+    const counts = async owner => Promise.all([
+      'masari_account_unified_backups', 'masari_ai_conversations',
+      'masari_ai_conversation_messages', 'masari_assistant_privacy_ack',
+    ].map(async table => (await pool.query(
+      `SELECT 1 FROM ${table} WHERE account_id=$1`, [owner],
+    )).rowCount));
+    // The older server disables the account but does not know these tables.
+    await pool.query('UPDATE ai_accounts SET disabled_at=now() WHERE account_id=$1', [deleted]);
+    assert.deepEqual(await counts(deleted), [1, 1, 1, 1]);
+    await store.purgeDeletedAccounts();
+    await store.purgeDeletedAccounts();
+    assert.deepEqual(await counts(deleted), [0, 0, 0, 0]);
+    assert.deepEqual(await counts(active), [1, 1, 1, 1]);
+    assert.deepEqual(await backups.get(active), { revision: 1, data: snapshot });
+  });
+
   after(async () => {
     if (pool) await pool.end();
   });

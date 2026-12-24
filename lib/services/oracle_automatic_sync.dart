@@ -180,15 +180,27 @@ class OracleAutomaticSync {
         if (!await bound()) return;
         final remote = await _account.downloadSnapshot(
           'unified',
+          baseWriteId: state?['writeId'] as String?,
           boundSession: session,
         );
         if (!await bound()) return;
-        if (remote.revision < (state?['revision'] ?? 0)) {
-          throw StateError('Remote revision regressed');
-        }
+        // The server was restored from a copy older than this device's base.
+        // Items missing there were never deleted, so the base cannot be used.
+        final restored =
+            state != null &&
+            (remote.revision < (state['revision'] as int) ||
+                remote.baseKnown == false);
         final local = await w.snapshot();
         Snapshot merged;
-        if (remote.revision == 0) {
+        if (restored) {
+          // Keep everything from both sides. This device wins conflicts since
+          // it has seen newer data than the restored copy.
+          merged = UnifiedBackupCodec.merge(
+            null,
+            remote.data ?? UnifiedBackupCodec.empty(),
+            local,
+          );
+        } else if (remote.revision == 0) {
           final old = await _account.downloadSnapshot(
             'personal',
             boundSession: session,
@@ -212,6 +224,7 @@ class OracleAutomaticSync {
         }
         if (!await bound()) return;
         var revision = remote.revision;
+        var writeId = remote.writeId;
         if (!UnifiedBackupCodec.same(
               merged,
               remote.data ?? UnifiedBackupCodec.empty(),
@@ -223,8 +236,9 @@ class OracleAutomaticSync {
             revision: revision,
             boundSession: session,
           );
-          if (!saved) continue;
+          if (saved == null) continue;
           revision++;
+          writeId = saved.writeId;
         }
         if (!await bound()) return;
         final latest = await w.snapshot();
@@ -239,6 +253,7 @@ class OracleAutomaticSync {
         await w.write('base_$id', {
           'data': merged,
           'revision': revision,
+          'writeId': writeId,
           'time': now.toIso8601String(),
         });
         lastSuccess = now;

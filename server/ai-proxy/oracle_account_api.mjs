@@ -1,5 +1,5 @@
 import { ASSISTANT_PRIVACY_REVISION } from './oracle_account_store.mjs';
-import { MAX_UNIFIED_BYTES, validUnified } from './unified_backup.mjs';
+import { MAX_UNIFIED_BYTES, validUnified, validWriteId } from './unified_backup.mjs';
 import { clientIdentity } from './client_identity.mjs';
 import { validDeviceKey, validRefreshToken, validRetryKey } from './oracle_device_sessions.mjs';
 
@@ -199,7 +199,11 @@ export function createOracleAccountHandler({
       if (path === '/v1/backups/unified') {
         if (requestUrl.search) return reply(res, 400, { error: 'unexpected_query' });
         if (req.method === 'GET') {
-          const found = await unified.get(id);
+          const base = req.headers['x-backup-base'];
+          if (base !== undefined && !validWriteId(base)) {
+            return reply(res, 400, { error: 'invalid_base' });
+          }
+          const found = await unified.get(id, base);
           return found ? reply(res, 200, found) : reply(res, 404, { error: 'backup_not_found' });
         }
         if (!['PUT', 'DELETE'].includes(req.method)) return reply(res, 405, { error: 'method_not_allowed' });
@@ -216,8 +220,8 @@ export function createOracleAccountHandler({
             return reply(res, 400, { error: 'invalid_backup' });
           }
         }
-        const revision = await unified.write(id, data, Number(expected));
-        return reply(res, 200, { revision, status: data ? 'saved' : 'deleted' });
+        const saved = await unified.write(id, data, Number(expected));
+        return reply(res, 200, { ...saved, status: data ? 'saved' : 'deleted' });
       }
       if (conversationCollection) {
         if (req.method === 'GET') {

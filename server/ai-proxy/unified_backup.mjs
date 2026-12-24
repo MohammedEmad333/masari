@@ -16,7 +16,13 @@ CREATE TABLE IF NOT EXISTS masari_account_unified_backups (
  ciphertext bytea NOT NULL,
  auth_tag bytea NOT NULL CHECK (octet_length(auth_tag)=16),
  updated_at timestamptz NOT NULL DEFAULT now()
-);`;
+);
+ALTER TABLE masari_account_unified_backups
+ ADD COLUMN IF NOT EXISTS write_ids text[] NOT NULL DEFAULT '{}';`;
+// Each write gets a random ID. The history is restored with the row, so a device
+// whose last ID is missing knows the server went back to an older copy.
+export const validWriteId = (x) =>
+  typeof x === 'string' && /^[1-9][0-9]{0,14}-[0-9a-f]{16}$/.test(x);
 
 const text = (x) =>
   typeof x === 'string' &&
@@ -142,12 +148,13 @@ export function createUnifiedStore(pool, master) {
   );
   const aad = (id, rev) =>
     Buffer.from(JSON.stringify(['masari/unified', 1, id, rev]));
-  async function get(id) {
+  async function get(id, base = null) {
     const {
       rows: [row],
     } = await pool.query(
-      'SELECT * FROM masari_account_unified_backups WHERE account_id=$1',
-      [id],
+      `SELECT *, $2::text = ANY(write_ids) AS base_known
+       FROM masari_account_unified_backups WHERE account_id=$1`,
+      [id, base],
     );
     if (!row) return null;
     if (row.key_version !== 1) throw new Error('Unknown key version');
@@ -160,7 +167,14 @@ export function createUnifiedStore(pool, master) {
     );
     if (data !== null && !validUnified(data))
       throw new Error('Invalid archived data');
-    return { revision, data };
+    // A server without write IDs may have made the latest write.
+    const last = row.write_ids.at(-1);
+    return {
+      revision,
+      data,
+      ...(last?.startsWith(`${revision}-`) && { writeId: last }),
+      ...(base !== null && { baseKnown: row.base_known }),
+    };
   }
   // Encrypted null is a deletion marker. Never reset a revision to zero.
   async function write(id, data, expected) {
@@ -178,7 +192,8 @@ export function createUnifiedStore(pool, master) {
     const cipher = createCipheriv('aes-256-gcm', key, nonce);
     cipher.setAAD(aad(id, revision));
     const encrypted = Buffer.concat([cipher.update(bytes), cipher.final()]);
-    const args = [id, revision, nonce, encrypted, cipher.getAuthTag()];
+    const writeId = `${revision}-${randomBytes(8).toString('hex')}`;
+    const args = [id, revision, nonce, encrypted, cipher.getAuthTag(), writeId];
     // Lock the live account in the same statement as the CAS to serialize with deletion.
     const result = await pool.query(
       `WITH owner AS (
@@ -186,15 +201,16 @@ export function createUnifiedStore(pool, master) {
   ) ` +
         (expected === 0
           ? `
-   INSERT INTO masari_account_unified_backups(account_id,revision,key_version,nonce,ciphertext,auth_tag)
-   SELECT account_id,$2,1,$3,$4,$5 FROM owner ON CONFLICT DO NOTHING`
+   INSERT INTO masari_account_unified_backups(account_id,revision,key_version,nonce,ciphertext,auth_tag,write_ids)
+   SELECT account_id,$2,1,$3,$4,$5,ARRAY[$6::text] FROM owner ON CONFLICT DO NOTHING`
           : `
-   UPDATE masari_account_unified_backups SET revision=$2,nonce=$3,ciphertext=$4,auth_tag=$5,updated_at=now()
+   UPDATE masari_account_unified_backups SET revision=$2,nonce=$3,ciphertext=$4,auth_tag=$5,updated_at=now(),
+    write_ids=(array_append(write_ids,$6::text))[greatest(1,cardinality(write_ids)-498):]
    WHERE account_id IN (SELECT account_id FROM owner) AND revision=$2::bigint-1`),
       args,
     );
     if (result.rowCount !== 1) throw new BackupConflictError();
-    return revision;
+    return { revision, writeId };
   }
   return { get, write };
 }

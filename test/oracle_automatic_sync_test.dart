@@ -243,4 +243,190 @@ void main() {
       expect(revision, 2);
     },
   );
+
+  group('server restored from an older copy', () {
+    const id = 'b60cfadd-a659-48d3-a238-8b8ccf796632';
+    final now = DateTime.utc(2027);
+    Map<String, dynamic> task(String uid, [String? title]) =>
+        Deadline(uid: uid, title: title ?? uid, due: now).toJson();
+    Map<String, dynamic> cloudOf(List<Map<String, dynamic>> tasks) => {
+      ...UnifiedBackupCodec.empty(),
+      'manualTasks': tasks,
+    };
+
+    /// Syncs a device that last saved [base] at revision 5.
+    Future<
+      ({
+        CloudState state,
+        Map<String, String> local,
+        Map<String, dynamic>? sent,
+        Map<String, dynamic> base,
+      })
+    >
+    run({
+      required List<Map<String, dynamic>> base,
+      required List<Map<String, dynamic>> local,
+      required http.Response Function(http.Request) get,
+    }) async {
+      SharedPreferences.setMockInitialValues({
+        OracleAutomaticSync.accountKey: id,
+        'manual_deadlines_v1': jsonEncode(local),
+      });
+      FlutterSecureStorage.setMockInitialValues({
+        'unified_base_$id': jsonEncode({
+          'data': cloudOf(base),
+          'revision': 5,
+          'writeId': '5-aaaaaaaaaaaaaaaa',
+          'time': now.toIso8601String(),
+        }),
+      });
+      Map<String, dynamic>? sent;
+      final client = MockClient((request) async {
+        expect(request.url.path, '/v1/backups/unified');
+        if (request.method == 'GET') {
+          expect(request.headers['x-backup-base'], '5-aaaaaaaaaaaaaaaa');
+          return get(request);
+        }
+        sent = jsonDecode(utf8.decode(request.bodyBytes))['data'];
+        final next = int.parse(request.headers['x-backup-revision']!) + 1;
+        return http.Response(
+          jsonEncode({'revision': next, 'writeId': '$next-bbbbbbbbbbbbbbbb'}),
+          200,
+        );
+      });
+      addTearDown(client.close);
+      final store = OracleAccountSessionStore();
+      final time = DateTime.now().toUtc();
+      await store.write(
+        OracleAccountState(
+          deviceKey: 'e' * 64,
+          session: OracleAccountSession(
+            'msr_${'a' * 64}',
+            time.add(const Duration(minutes: 15)),
+            accountId: id,
+            refreshToken: 'msrr_${'b' * 64}',
+            refreshExpiresAt: time.add(const Duration(days: 30)),
+            absoluteExpiresAt: time.add(const Duration(days: 90)),
+          ),
+        ),
+      );
+      final dir = await Directory.systemTemp.createTemp();
+      addTearDown(() => dir.delete(recursive: true));
+      final repo = CalendarRepository();
+      final controller = AppController(repo, reminderScheduler: () async {})
+        ..initialized = true;
+      addTearDown(controller.dispose);
+      final sync = OracleAutomaticSync(
+        controller,
+        library: LocalCourseLibrary(dir),
+        account: OracleAccountClient(
+          client: client,
+          sessions: store,
+          endpoint: Uri.https('accounts.example.org'),
+          googleIdentityToken: () async => fail('unexpected Google UI'),
+        ),
+      )..enabled = true;
+      addTearDown(sync.dispose);
+      await sync.sync();
+      return (
+        state: sync.status.value,
+        local: {
+          for (final t in await repo.loadManualDeadlines()) t.uid: t.title,
+        },
+        sent: sent,
+        base:
+            jsonDecode(
+                  (await const FlutterSecureStorage().read(
+                    key: 'unified_base_$id',
+                  ))!,
+                )
+                as Map<String, dynamic>,
+      );
+    }
+
+    http.Response Function(http.Request) server(
+      int revision,
+      List<Map<String, dynamic>>? tasks, {
+      bool? baseKnown,
+    }) =>
+        (_) => http.Response(
+          jsonEncode({
+            'revision': revision,
+            'data': tasks == null ? null : cloudOf(tasks),
+            'writeId': '$revision-cccccccccccccccc',
+            'baseKnown': ?baseKnown,
+          }),
+          200,
+        );
+
+    test('older revision keeps local items and newer local edits', () async {
+      final result = await run(
+        base: [task('old', 'edited'), task('new')],
+        local: [task('old', 'edited'), task('new')],
+        get: server(3, [task('old'), task('elsewhere')]),
+      );
+      expect(result.state, CloudState.synced);
+      expect(result.local, {
+        'old': 'edited',
+        'new': 'new',
+        'elsewhere': 'elsewhere',
+      });
+      expect(result.sent!['manualTasks'], hasLength(3));
+      expect(result.base['revision'], 4);
+      expect(result.base['writeId'], '4-bbbbbbbbbbbbbbbb');
+    });
+
+    test('server already pushed past this device loses nothing', () async {
+      final result = await run(
+        base: [task('old'), task('new')],
+        local: [task('old'), task('new')],
+        get: server(9, [task('old'), task('other')], baseKnown: false),
+      );
+      expect(result.state, CloudState.synced);
+      expect(result.local.keys, containsAll(['old', 'new', 'other']));
+      expect(result.base['revision'], 10);
+    });
+
+    test('backup missing or deleted in the older copy keeps local', () async {
+      for (final get in [
+        (http.Request _) => http.Response('{"error":"backup_not_found"}', 404),
+        server(2, null, baseKnown: false),
+      ]) {
+        final result = await run(
+          base: [task('a')],
+          local: [task('a')],
+          get: get,
+        );
+        expect(result.state, CloudState.synced);
+        expect(result.local.keys, ['a']);
+        expect(result.sent!['manualTasks'], hasLength(1));
+      }
+    });
+
+    test('normal deletions still propagate', () async {
+      for (final known in [true, null]) {
+        final result = await run(
+          base: [task('a'), task('b')],
+          local: [task('a'), task('b')],
+          get: server(6, [task('a')], baseKnown: known),
+        );
+        expect(result.state, CloudState.synced);
+        expect(result.local.keys, ['a']);
+        expect(result.sent, isNull);
+        expect(result.base['writeId'], '6-cccccccccccccccc');
+      }
+    });
+
+    test('older server without the endpoint changes nothing', () async {
+      final result = await run(
+        base: [task('a')],
+        local: [task('a')],
+        get: (_) => http.Response('{"error":"not_found"}', 404),
+      );
+      expect(result.state, CloudState.failed);
+      expect(result.local.keys, ['a']);
+      expect(result.sent, isNull);
+      expect(result.base['revision'], 5);
+    });
+  });
 }

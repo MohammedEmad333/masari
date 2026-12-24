@@ -26,7 +26,8 @@ function fixture({ reserveRefresh, refreshSession, revokeRefreshSession } = {}) 
   const conversations = new Map();
   let enrolled = false;
   const handler = createOracleAccountHandler({
-    unified: {get: async id=>documents.get(id),write:async (id,data,n)=>{documents.set(id,{data,revision:n+1});return n+1;}},
+    unified: {get: async (id,base)=>documents.has(id)?{...documents.get(id),...(base!==undefined&&{baseKnown:base===documents.get(id).writeId})}:null,
+      write:async (id,data,n)=>{const saved={revision:n+1,writeId:`${n+1}-${'a'.repeat(16)}`};documents.set(id,{data,...saved});return saved;}},
     authenticate: async token => revoked.has(token) ? null :
       token === tokenA ? { uid: a } : token === tokenB ? { uid: b } : null,
     verifyGoogle: async token => {
@@ -356,7 +357,13 @@ test('unified API binds owner and rejects malformed, unversioned and oversized i
    assert.equal((await put({...snapshot,...extra})).status,400);
  }
  assert.equal((await put({big:'a'.repeat(4194304)})).status,413);
- assert.equal((await put(snapshot)).status,200);
+ const saved=await put(snapshot);
+ assert.equal(saved.status,200);
+ assert.deepEqual(saved.body,{revision:1,writeId:'1-'+'a'.repeat(16),status:'saved'});
+ const known=base=>request('GET',path,tokenA,undefined,{'x-backup-base':base});
+ assert.equal((await known(saved.body.writeId)).body.baseKnown,true);
+ assert.equal((await known('1-'+'b'.repeat(16))).body.baseKnown,false);
+ assert.equal((await known('bad')).status,400);
  assert.equal((await request('GET',path,tokenB)).status,404);
  assert.deepEqual((await request('GET',path,tokenA)).body.data,snapshot);
  assert.equal((await request('DELETE',path,tokenA,undefined,{'x-backup-revision':'1'})).status,200);

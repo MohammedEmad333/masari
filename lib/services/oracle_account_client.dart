@@ -395,17 +395,34 @@ class OracleAccountClient {
   }
 
   /// The snapshot revision is checked atomically by PostgreSQL on upload.
-  /// A missing document has revision zero.
-  Future<({Map<String, dynamic>? data, int revision})> downloadSnapshot(
+  /// A missing document has revision zero. [baseWriteId] is this device's last
+  /// acknowledged write; baseKnown is false if the server no longer has it.
+  Future<
+    ({
+      Map<String, dynamic>? data,
+      int revision,
+      String? writeId,
+      bool? baseKnown,
+    })
+  >
+  downloadSnapshot(
     String kind, {
+    String? baseWriteId,
     OracleAccountSession? boundSession,
   }) async {
     final response = await request(
       'GET',
       _backupPath(kind),
+      headers: {'X-Backup-Base': ?baseWriteId},
       boundSession: boundSession,
     );
-    if (response.statusCode == 404) return (data: null, revision: 0);
+    if (response.statusCode == 404) {
+      // An older server has no unified endpoint. That is not a missing backup.
+      if (kind == 'unified' && !response.body.contains('backup_not_found')) {
+        throw StateError('Unified backup unavailable.');
+      }
+      return (data: null, revision: 0, writeId: null, baseKnown: null);
+    }
     if (response.statusCode != 200) throw StateError('Restore failed.');
     final body = Map<String, dynamic>.from(
       jsonDecode(utf8.decode(response.bodyBytes)) as Map,
@@ -420,6 +437,8 @@ class OracleAccountClient {
           ? null
           : Map<String, dynamic>.from(body['data'] as Map),
       revision: revision,
+      writeId: body['writeId'] as String?,
+      baseKnown: body['baseKnown'] as bool?,
     );
   }
 
@@ -428,8 +447,9 @@ class OracleAccountClient {
     return snapshot.data;
   }
 
-  /// Returns false on an HTTP 409 conflict; caller must re-read and re-merge.
-  Future<bool> uploadIfCurrent(
+  /// Returns null on an HTTP 409 conflict; caller must re-read and re-merge.
+  /// Older servers do not return a write ID.
+  Future<({String? writeId})?> uploadIfCurrent(
     String kind,
     Map<String, dynamic> payload, {
     required int revision,
@@ -443,9 +463,10 @@ class OracleAccountClient {
       headers: {'X-Backup-Revision': '$revision'},
       boundSession: boundSession,
     );
-    if (response.statusCode == 409) return false;
+    if (response.statusCode == 409) return null;
     if (response.statusCode != 200) throw StateError('Backup failed.');
-    return true;
+    final body = jsonDecode(response.body) as Map;
+    return (writeId: body['writeId'] as String?);
   }
 
   Future<void> deleteBackup(String kind) async {

@@ -55,25 +55,34 @@ wins against an edit. This assumes the device retains its base. A device
 without one cannot distinguish an old unbound item from a new addition.
 Re-read after 409 up to three attempts per cycle. Reconcile edits made
 during network I/O before installing. Leave failed transfers for retry.
-A missing or regressed remote revision after a known save requires investigation.
+A missing or regressed remote revision after a known save means the server was
+restored from an older copy. See below.
 
 ### Restoring an older server backup
 
-This is an open risk found by code review on 2026-12-24. It has not been
-reproduced in the app.
+Each unified write gets a random ID. The server keeps the last 500 per account
+in the backup row, so a database restore also takes this history back. Devices
+send the ID of their last acknowledged write in `X-Backup-Base`, and the
+server replies with `baseKnown`.
 
-Restoring PostgreSQL to an earlier point can put an account's server revision
-below the one a device last saved. That device stops syncing with
-`Remote revision regressed` and keeps its local data. If another device then
-pushes the server to or past that revision, the first device merges again.
-Items in its base but missing from the restored copy look like remote
-deletions and can be removed locally.
+If the revision went back or the ID is unknown, the device merges without its
+base. It keeps items from both sides, prefers its own version of conflicting
+fields and uploads the result. Nothing is treated as a deletion, so items
+deleted after the backup was taken can reappear. A cloud-backup deletion
+found in this state is also not applied to the device.
 
-Until there is a tested recovery path, do not restore an older database over
-production while devices can sync. Do not raise revisions by hand: the
-revision is part of the encryption's authenticated data, and a higher number
-would trigger the same merge. After any restore, check that a real snapshot
-decrypts, because `/health` also returns 200 with the wrong key.
+Limits:
+
+- The Accounts API must include write IDs. Without them the app detects only
+  a revision that went back, not one that another device has already passed.
+- A device saves its first write ID on its first sync with an updated server.
+- A device more than 500 writes behind also merges without its base.
+- Data that existed only on the server and was written after the backup
+  cannot be recovered.
+
+After any restore, check that a real snapshot decrypts, because `/health` also
+returns 200 with the wrong key. Do not raise revisions by hand: the revision
+is part of the encryption's authenticated data.
 
 Before first binding keep a secure original snapshot. Sign-out parks the
 account workspace and activates a separate guest workspace. Later guest

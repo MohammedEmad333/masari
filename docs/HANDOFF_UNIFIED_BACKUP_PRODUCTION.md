@@ -62,8 +62,9 @@ encryption. AI conversations use a separate encrypted store. See the
    English/Arabic and reminders, legacy backup compatibility, and separate
    AI conversation history. Record results against the
    [v2.4.5 QA checklist](release-qa-v2.4.5.md).
-2. Resolve or explicitly accept the
-   [older-backup restore risk](UNIFIED_BACKUP.md#restoring-an-older-server-backup).
+2. With separate authorization, deploy the updated Accounts API before the app
+   release. It adds deleted-account cleanup and
+   [restore detection](UNIFIED_BACKUP.md#restoring-an-older-server-backup).
    The isolated [restore and rollback drill](release-qa-v2.4.5.md#local-restore-and-rollback-drill--2026-12-24)
    ran on 2026-12-24 with synthetic data. Confirm that the retained production
    rollback image matches the tested version. Do not restore over production,

@@ -9,6 +9,7 @@
 - Trigger foreground cloud synchronization when calendar and study data change. Preserve legacy personal/calendar backup compatibility and keep AI conversation storage independent.
 - Show Study Assistant chat history as it loads, and protect the current chat when accounts switch. Recover queued conversation changes that could not sync immediately.
 - Add on-device dictation beside Send on supported Android devices. Words appear after the current draft inside the bar, Send stays disabled while listening, and Cancel keeps the draft unchanged.
+- Keep device data when the server is restored from an older backup, instead of treating missing items as deletions.
 - Clear encrypted backups and conversations left behind when an account is deleted while an older server is active.
 - Physical two-device acceptance and production rollout remain separate release gates.
 

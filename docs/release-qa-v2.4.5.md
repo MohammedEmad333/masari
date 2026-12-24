@@ -122,8 +122,12 @@ internet access.
   left its encrypted unified backup behind. Commit `5eab875` clears data left
   for deleted accounts at startup and hourly. The rows remain until the newer
   server runs again.
-- **Open:** see the
-  [older-backup restore risk](UNIFIED_BACKUP.md#restoring-an-older-server-backup).
+- **Found and fixed:** after an older backup was restored, a device could
+  treat missing items as deletions. A test reproduced the loss without the
+  fix. Commit `d37b2b0` adds
+  [restore detection](UNIFIED_BACKUP.md#restoring-an-older-server-backup).
+  The repeated drill upgraded a server with existing unified backups and
+  detected a lost write after the server had passed its revision.
 
 Not covered: the production host, key, backup archive, active Compose
 definition or retained rollback image.
@@ -141,10 +145,8 @@ is only for QA; it is not a published GitHub release or Play upload.
 
 ## Distribution gates — pending
 
-- Resolve the older-backup restore risk, or have the owner explicitly accept
-  it, before release.
-- Deploy the deleted-account cleanup to the production Accounts API with
-  separate authorization.
+- Deploy the deleted-account cleanup and write IDs to the production Accounts
+  API with separate authorization, before the app is released.
 - Keep PR #234 open as a draft until the release gates are satisfied and the
   owner explicitly approves the final PR state.
 - Verify formatting, analysis, tests, APK/AAB smoke builds and AI Proxy

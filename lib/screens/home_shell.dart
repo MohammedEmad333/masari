@@ -26,6 +26,7 @@ import '../services/study_insights.dart';
 import 'pomodoro_dialog.dart';
 import 'moodle_calendar_browser.dart';
 import '../services/moodle_browser_login.dart';
+import '../services/moodle_task_link.dart';
 import 'local_courses_screen.dart';
 import 'task_plans_screen.dart';
 import 'oracle_account_screen.dart';
@@ -1561,6 +1562,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final isManual = widget.controller.manualDeadlines.any(
       (task) => task.stableKey == deadline.stableKey,
     );
+    final link = MoodleTaskLink.resolve(deadline);
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
@@ -1586,17 +1588,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 const SizedBox(height: 12),
                 Text(deadline.description),
               ],
-              if (deadline.url.isNotEmpty) ...[
+              if (link != null) ...[
                 OutlinedButton.icon(
                   onPressed: () async {
-                    final uri = Uri.tryParse(deadline.url);
-                    if (uri == null ||
-                        (uri.scheme != 'https' && uri.scheme != 'http') ||
-                        !uri.hasAuthority) {
-                      return;
-                    }
                     final opened = await launchUrl(
-                      uri,
+                      link,
                       mode: LaunchMode.externalApplication,
                     );
                     if (!opened && context.mounted) {
@@ -1618,7 +1614,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 const SizedBox(height: 6),
                 TextButton.icon(
                   onPressed: () async {
-                    await Clipboard.setData(ClipboardData(text: deadline.url));
+                    await Clipboard.setData(ClipboardData(text: '$link'));
                     if (!context.mounted) return;
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
@@ -1632,7 +1628,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 const SizedBox(height: 10),
                 Directionality(
                   textDirection: ui.TextDirection.ltr,
-                  child: SelectableText(deadline.url),
+                  child: SelectableText('$link'),
                 ),
               ],
               const SizedBox(height: 12),

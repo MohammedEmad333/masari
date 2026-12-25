@@ -60,6 +60,42 @@ void main() {
     },
   );
 
+  test('assignment links keep the subdirectory and need a page ID', () async {
+    for (final base in [
+      'https://moodle.example/moodle',
+      'https://moodle.example/moodle/',
+    ]) {
+      final api = MoodleApiClient(
+        baseUrl: Uri.parse(base),
+        token: 'private',
+        client: MockClient(
+          (_) async => http.Response(
+            jsonEncode({
+              'courses': [
+                {
+                  'id': 4,
+                  'fullname': 'Science',
+                  'assignments': [
+                    {'id': 1, 'cmid': 12, 'name': 'A', 'duedate': 1893456000},
+                    {'id': 2, 'name': 'B', 'duedate': 1893456001},
+                    {'id': 3, 'cmid': 0, 'name': 'C', 'duedate': 1893456002},
+                  ],
+                },
+              ],
+            }),
+            200,
+          ),
+        ),
+      );
+      expect((await api.assignments([4])).map((d) => d.url), [
+        'https://moodle.example/moodle/mod/assign/view.php?id=12',
+        '',
+        '',
+      ]);
+      api.close();
+    }
+  });
+
   test('API failures do not expose access token in exception', () async {
     final api = MoodleApiClient(
       baseUrl: Uri.parse('https://moodle.example/'),

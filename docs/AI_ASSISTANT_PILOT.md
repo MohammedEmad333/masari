@@ -33,8 +33,7 @@ The [rollout handoff](HANDOFF_UNIFIED_BACKUP_PRODUCTION.md) records that the
 conversation-enabled Accounts API was deployed on December 17–18, 2026.
 The operator reported that protected key recovery passed, the key was mounted
 read-only and unauthenticated conversation requests returned HTTP 401. These
-checks do not prove signed-in history or cross-device recovery works. The
-v2.4.5 Android candidate is still unpublished. For future deployments, keep
+checks do not prove signed-in history or cross-device recovery works. For future deployments, keep
 the [conversation-key gate](../server/ai-proxy/ORACLE_DEPLOYMENT.md#conversation-encryption-key).
 
 Flutter stores an account-scoped encrypted local snapshot using a device-bound

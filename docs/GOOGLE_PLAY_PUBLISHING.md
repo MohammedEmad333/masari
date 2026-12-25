@@ -11,9 +11,9 @@
 - Existing `moodlereminder://course` sharing links and method channels stay
   compatible.
 - `pubspec.yaml` is the source of the release version. Gradle reads
-  `flutter.versionName` and `flutter.versionCode`. The v2.4.5 candidate is
+  `flutter.versionName` and `flutter.versionCode`. The v2.4.5 release is
   `2.4.5+30` (Android build 30); increment the build number for each Play
-  upload. This candidate has not been published or uploaded to Play.
+  upload. It was published on GitHub, not uploaded to Play.
 
 This project has a separate manually triggered workflow at **Actions → Google Play AAB**. It never uploads to the Play Store automatically.
 

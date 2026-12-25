@@ -20,7 +20,7 @@
 
 ## Project status
 
-- Candidate source version: **2.4.5+30** in [PR #234](https://github.com/MohammedEmad333/masari/pull/234); it is not yet released. The latest published APK remains **v2.4.4** until an approved main-branch release.
+- Latest release: [**v2.4.5**](https://github.com/MohammedEmad333/masari/releases/tag/v2.4.5) (build 30), published on GitHub.
 - Official Android application ID: `com.mohammedemad333.masari`.
 - The latest official APK is published through GitHub Releases. CI smoke artifacts are not distribution builds.
 - The app is local-first. Moodle calendar data, manual tasks, study plans, course materials and reminders remain useful without an account or network connection, subject to the data already cached on the device.

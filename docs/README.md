@@ -42,9 +42,8 @@ document before using it to make a release or production decision.
 
 ## Current release QA
 
-- [v2.4.5 QA record](release-qa-v2.4.5.md): candidate build 30, unified cloud
-  backup/sync scope, exact-commit CI evidence and outstanding release gates.
-  Not yet approved or published.
+- [v2.4.5 QA record](release-qa-v2.4.5.md): published build 30, unified cloud
+  backup/sync scope, exact-commit CI evidence and work open after release.
 
 ## Historical QA records
 

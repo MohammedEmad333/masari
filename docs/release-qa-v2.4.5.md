@@ -1,16 +1,18 @@
 # Release QA: Masari v2.4.5 (build 30)
 
-> Status: release candidate only. Not approved for production and not
-> published. This record covers the unified account backup/sync candidate
-> prepared in PR #234. Physical-device acceptance remains outstanding.
+> Status: published on GitHub as [v2.4.5](https://github.com/MohammedEmad333/masari/releases/tag/v2.4.5) on 2026-12-25. Not uploaded
+> to Google Play by this release. No physical-device results or redeployment of
+> the updated servers are recorded here yet. See
+> [Open after release](#open-after-release).
 
 ## Candidate
 
 - Candidate version: `2.4.5+30`.
 - Android application ID: `com.mohammedemad333.masari`.
 - Source branch: `rc/masari-2.4.5-combined`.
-- Pull request: [PR #234](https://github.com/MohammedEmad333/masari/pull/234). It supersedes PR #224
+- Merged pull request: [PR #234](https://github.com/MohammedEmad333/masari/pull/234). It supersedes PR #224
   (`feat/unified-account-cloud-sync`), which was closed without merging.
+- Release commit: `118856e1500b64711d17154c1c841892c932c41b`.
 - Previous published release: [v2.4.4](https://github.com/MohammedEmad333/masari/releases/tag/v2.4.4).
 - The Flutter Gradle configuration reads `versionCode` and `versionName`
   from the Flutter project version; no separate Android version constant is
@@ -37,22 +39,21 @@
 
 ## Automated verification
 
-The combined candidate source is
-`2ba0265f846af637a9bbcc12b6f1b170f3714a9f`, which includes `main` through PR #233
-(`flutter_local_notifications` 23.2.0). On that commit:
+The final PR head was `3b5a4c75714e78ea69f550ef1a6e98599669a2fa`, which includes
+`main` through PR #235. On that commit:
 
-- The [signed QA run](https://github.com/MohammedEmad333/masari/actions/runs/51462038322)
+- The [signed QA run](https://github.com/MohammedEmad333/masari/actions/runs/51825853280)
   passed formatting, analysis, Flutter tests and the signed APK build.
-- [Flutter CI](https://github.com/MohammedEmad333/masari/actions/runs/51462018092)
+- [Flutter CI](https://github.com/MohammedEmad333/masari/actions/runs/51825862553)
   passed, including APK and temporary-key AAB smoke builds.
-- [Masari AI Proxy CI](https://github.com/MohammedEmad333/masari/actions/runs/51462018204)
+- [Masari AI Proxy CI](https://github.com/MohammedEmad333/masari/actions/runs/51825862726)
   passed, including PostgreSQL integration.
 
-Use the latest checks displayed on [PR #234](https://github.com/MohammedEmad333/masari/pull/234)
-for the current head. This QA record is not a release sign-off: the final PR
-head must pass Flutter CI and AI Proxy CI before the candidate can advance.
+On the release commit in `main`, [Flutter CI](https://github.com/MohammedEmad333/masari/actions/runs/51851014936),
+[AI Proxy CI](https://github.com/MohammedEmad333/masari/actions/runs/51851014933) and the
+[signed APK publisher](https://github.com/MohammedEmad333/masari/actions/runs/51851906690) passed.
 
-## Physical-device acceptance — pending
+## Physical-device acceptance — no results recorded
 
 Use two physical Android devices and disposable Google accounts with
 synthetic Moodle data. Record actual results; do not mark these items passed
@@ -138,27 +139,24 @@ internet access.
 Not covered: the production host, key, backup archive, active Compose
 definition or retained rollback image.
 
-## Signed Android QA APK — available as of 2026-12-24
+## Published APK
 
-The [signed QA run](https://github.com/MohammedEmad333/masari/actions/runs/51462038322)
-passed at `2ba0265f846af637a9bbcc12b6f1b170f3714a9f`. The artifact is
-`masari-oracle-accounts-ai-test-apk`, listed to expire at **2027-01-06 23:26 UTC**.
-It is outdated: the app's restore merge changed after that commit. Build a new
-QA APK before device acceptance. The earlier PR #224 APK does not contain the combined code. This APK
-is only for QA; it is not a published GitHub release or Play upload.
+- [Release v2.4.5](https://github.com/MohammedEmad333/masari/releases/tag/v2.4.5), published 2026-12-25 21:46 UTC from the release
+  commit above.
+- `masari-v2.4.5.apk`, SHA-256
+  `c962cdf034fb1561a841cce123f0fd49d7e73d373cb035260f4a515a57ff1230`. A download
+  from the release page matched its checksum file.
+- The publisher checked the official signing certificate before building.
 
-## Distribution gates — pending
+Use this APK for device testing. Earlier QA artifacts are outdated.
 
-- Deploy the deleted-account cleanup and write IDs to the production Accounts
-  API with separate authorization, before the app is released.
-- Keep PR #234 open as a draft until the release gates are satisfied and the
-  owner explicitly approves the final PR state.
-- Verify formatting, analysis, tests, APK/AAB smoke builds and AI Proxy
-  PostgreSQL CI on the final candidate source commit.
-- The official GitHub APK publisher runs only after successful Flutter CI on
-  `main`; merging this version to `main` can therefore trigger automatic
-  signed APK publication. Do not merge or publish as part of preparation.
+## Open after release
+
+- Redeploy the Accounts API for deleted-account cleanup, write IDs and full
+  restore detection. Redeploy it and the AI proxy so that a PostgreSQL restart
+  no longer stops them. Confirm the retained rollback image first.
+- Until the Accounts API is updated, do not restore an older database.
+- Complete the physical-device acceptance above and record the results. Fixes
+  need a new version, because the publisher does not replace a release.
 - Google Play AAB generation is a separate manually dispatched workflow and
-  does not upload to Play Console. Use Internal Testing first after approval.
-- Do not claim a public v2.4.5 release until the exact main commit, official
-  signing certificate, APK, checksum and release page have been verified.
+  does not upload to Play Console. Use Internal Testing first.

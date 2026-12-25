@@ -1,32 +1,23 @@
 # Masari unified backup and production handoff
 
-Updated 2026-12-24. [PR #234](https://github.com/MohammedEmad333/masari/pull/234)
-is the draft for Android `2.4.5+30`. It combines the unified backup work from
-PR #224 (closed as superseded) with current `main`, conversation recovery
-and on-device dictation. It is not merged, tagged, published or
-uploaded to Play. The latest published app remains
-[v2.4.4](https://github.com/MohammedEmad333/masari/releases/tag/v2.4.4).
+Updated 2026-12-25. Android `2.4.5+30` was merged in
+[PR #234](https://github.com/MohammedEmad333/masari/pull/234) and published as
+[v2.4.5](https://github.com/MohammedEmad333/masari/releases/tag/v2.4.5) on GitHub. It was not uploaded to Play. It
+combines the unified backup work from PR #224 (closed as superseded) with
+conversation recovery and on-device dictation. The server redeployment and
+device acceptance below are not recorded as done.
 
-Use this handoff to resume QA. It does not authorize a deploy, merge or
-release. Exact server paths, recovery references, image details and backup
+Use this handoff to finish the rollout. It does not authorize a deploy. Exact server paths, recovery references, image details and backup
 locators belong in the private operations record, not GitHub or chat. Ask the
 operator to verify those references before any approved production work.
 
-## Use the existing signed QA APK
+## Use the published APK
 
-- The [signed QA run](https://github.com/MohammedEmad333/masari/actions/runs/51462038322)
-  passed for `2ba0265f846af637a9bbcc12b6f1b170f3714a9f`.
-  Download `masari-oracle-accounts-ai-test-apk` (listed expiry:
-  **2027-01-06 23:26 UTC**). It is for QA, not distribution.
-- Do not use the earlier APK from PR #224. It predates the combined code.
-- Before testing, compare the live PR head with the commit above. The APK
-  stays valid if only documentation or `server/` changed. If the artifact is unavailable or
-  other files changed, run the manual
-  [Google Oracle test APK workflow](https://github.com/MohammedEmad333/masari/actions/workflows/google-oracle-test-apk.yml)
-  on the reviewed branch and verify the new result.
+- Test with the APK from the [v2.4.5 release](https://github.com/MohammedEmad333/masari/releases/tag/v2.4.5). Earlier QA artifacts
+  are outdated.
 - Install on clean or spare Android hardware. Do not overwrite an existing
   Play installation: Play's app-signing certificate may differ from the
-  upload certificate used for the QA build.
+  upload certificate used for the GitHub APK.
 
 ## What the operator reported complete
 
@@ -53,7 +44,7 @@ encryption. AI conversations use a separate encrypted store. See the
 [unified-backup guide](UNIFIED_BACKUP.md) and
 [Oracle rollout runbook](../server/ai-proxy/ORACLE_ACCOUNTS_ROLLOUT.md).
 
-## Still required before release
+## Still required
 
 1. On two physical Android devices, test explicit Google sign-in, automatic
    initial backup, clean-install restore, account isolation, offline changes,
@@ -62,14 +53,13 @@ encryption. AI conversations use a separate encrypted store. See the
    English/Arabic and reminders, legacy backup compatibility, and separate
    AI conversation history. Record results against the
    [v2.4.5 QA checklist](release-qa-v2.4.5.md).
-2. With separate authorization, deploy the updated Accounts API before the app
-   release. It adds deleted-account cleanup and
+2. With separate authorization, deploy the updated Accounts API and AI proxy.
+   The app is already released. Both servers gain the fix for stopping when
+   PostgreSQL restarts. The Accounts API also adds deleted-account cleanup and
    [restore detection](UNIFIED_BACKUP.md#restoring-an-older-server-backup).
    The isolated [restore and rollback drill](release-qa-v2.4.5.md#local-restore-and-rollback-drill--2026-12-24)
    ran on 2026-12-24 with synthetic data. Confirm that the retained production
    rollback image matches the tested version. Do not restore over production,
    rerun the live migration or inspect real user content.
-3. Keep ADR 0005 proposed and the PR in draft until acceptance is complete.
-   Recheck CI on the final head and obtain explicit merge approval. A green
-   merge to `main` can trigger automatic publication of a signed GitHub APK.
-   Play AAB generation is separate, manual and does not upload automatically.
+3. Keep ADR 0005 proposed until acceptance is complete. Play AAB generation is
+   separate, manual and does not upload automatically.

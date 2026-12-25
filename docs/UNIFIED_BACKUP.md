@@ -1,7 +1,8 @@
 # Masari Unified Cloud Backup & Sync
 
-Proposed client and Accounts API change. Production rollout and physical
-device acceptance are pending. Local study features work without Google.
+Released in the v2.4.5 app. See the
+[QA record](release-qa-v2.4.5.md#open-after-release) for the open server update
+and device acceptance. Local study features work without Google.
 Explicit Google sign-in starts sync. Opening the app, returning to it,
 edits after a short debounce, a foreground minute tick and Android's
 network-constrained periodic worker retry with cached Oracle credentials.
@@ -105,7 +106,7 @@ calendar archive needs the original password and a compatible legacy build
 to recover links before migration. Later edits made by old clients do not
 automatically feed a migrated snapshot.
 
-## Two-device pre-release acceptance
+## Two-device acceptance
 
 1. Use disposable Google identities A and B and synthetic Moodle data.
    Start offline on device 1. Create a task, steps, group, reminders,
@@ -121,6 +122,6 @@ automatically feed a migrated snapshot.
    installs, background execution and expired sessions without Google UI.
 5. Verify legacy document digests in a disposable PostgreSQL copy and perform
    the isolated [restore drill](../server/ai-proxy/ORACLE_ACCOUNTS_ROLLOUT.md).
-   Complete physical-device acceptance with a pre-release APK only after the
-   backend rollout is separately authorized. No dedicated staging server is
+   Complete physical-device acceptance with the published APK after the
+   separately authorized backend update. No dedicated staging server is
    maintained.

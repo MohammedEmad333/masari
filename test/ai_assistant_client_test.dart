@@ -128,6 +128,47 @@ void main() {
     },
   );
 
+  test('rejects credential-bearing user history before HTTP', () async {
+    var requests = 0;
+    final client = AiAssistantClient(
+      client: MockClient((_) async {
+        requests++;
+        return http.Response('{"answer":"ok"}', 200);
+      }),
+      endpoint: endpoint,
+      oracleSessionProvider: () async => OracleAiSession(
+        token,
+        DateTime.now().toUtc().add(const Duration(minutes: 30)),
+      ),
+    );
+    for (final content in [
+      'password: abc',
+      'bearer abc',
+      'export_execute.php?x=1',
+      'https://moodle.example',
+    ]) {
+      await expectLater(
+        client.ask(
+          message: 'Hello',
+          language: 'en',
+          history: [
+            {'role': 'user', 'content': content},
+          ],
+        ),
+        throwsA(
+          isA<AiAssistantException>().having(
+            (e) => e.code,
+            'code',
+            'sensitive_content',
+          ),
+        ),
+        reason: content,
+      );
+    }
+    expect(requests, 0);
+    client.dispose();
+  });
+
   test(
     'maps revoked Oracle sessions and quota errors to typed exceptions',
     () async {

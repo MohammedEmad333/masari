@@ -32,6 +32,7 @@ jobs:
           node --check server/ai-proxy/core.mjs
           node --check server/ai-proxy/completions.mjs
           node --check server/ai-proxy/postgres_quota.mjs
+          node --check server/ai-proxy/postgres_pool_errors.mjs
           node --check server/ai-proxy/oracle_sessions.mjs
           node --check server/ai-proxy/google_oidc.mjs
           node --check server/ai-proxy/test/core.test.mjs
@@ -77,7 +78,7 @@ jobs:
           node-version: '22'
       - name: Install test driver
         working-directory: server/ai-proxy
-        run: npm install --no-audit --no-fund --ignore-scripts --no-package-lock
+        run: npm ci --no-audit --no-fund --ignore-scripts
       - name: Verify account isolation, CAS, revocation, encrypted conversations and deletion
         working-directory: server/ai-proxy
         env:

@@ -67,7 +67,8 @@ server replies with `baseKnown`.
 
 If the revision went back or the ID is unknown, the device merges without its
 base. It keeps items from both sides, prefers its own version of conflicting
-fields and uploads the result. Nothing is treated as a deletion, so items
+fields and uploads the result. This includes fields that are empty or at their
+default, so a disconnected Moodle account stays disconnected. Nothing is treated as a deletion, so items
 deleted after the backup was taken can reappear. A cloud-backup deletion
 found in this state is also not applied to the device.
 
@@ -79,6 +80,12 @@ Limits:
 - A device more than 500 writes behind also merges without its base.
 - Data that existed only on the server and was written after the backup
   cannot be recovered.
+- An account created after the backup is unknown to the restored server. The
+  next Google sign-in creates a new account ID and the app opens an empty
+  workspace. The old data stays on the device, but the app cannot open it.
+  [Carry accounts over](../server/ai-proxy/ORACLE_ACCOUNTS_ROLLOUT.md#carry-accounts-over-a-restore)
+  before the restored server accepts sign-ins. If the replaced database cannot
+  be read, there is no recovery path in the app yet.
 
 After any restore, check that a real snapshot decrypts, because `/health` also
 returns 200 with the wrong key. Do not raise revisions by hand: the revision

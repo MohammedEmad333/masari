@@ -30,6 +30,87 @@ void main() {
     expect(merge(base, empty(), edit)['manualTasks'], isEmpty);
     expect(merge(base, base, empty())['manualTasks'], isEmpty);
   });
+  test('restored server copy never overrides default or cleared values', () {
+    Map<String, dynamic> material(String title) => {
+      'id': 'm',
+      'title': title,
+      'isLink': false,
+      'value': '',
+    };
+    List courses(String title) => [
+      {
+        'id': 'c',
+        'name': 'c',
+        'chapters': [
+          {
+            'id': 'h',
+            'name': 'h',
+            'materials': [material(title)],
+          },
+        ],
+      },
+    ];
+    final server = empty()
+      ..addAll({
+        'theme': 'dark',
+        'locale': 'ar',
+        'offline': true,
+        'offsets': [1],
+        'moodle': {'server': 'https://moodle.example', 'token': 'old'},
+        'reminders': [
+          {
+            'id': 'a',
+            'hours': [1],
+          },
+        ],
+        'completed': ['a'],
+        'manualTasks': [
+          {...task, 'reminderMinutesBefore': 30, 'description': 'old'},
+          {...task, 'uid': 'server'},
+        ],
+        'courses': courses('old'),
+      });
+    final device = empty()
+      ..addAll({
+        'reminders': [
+          {
+            'id': 'a',
+            'hours': [24, 1],
+          },
+        ],
+        'completed': ['b'],
+        'manualTasks': [
+          task,
+          {...task, 'uid': 'device'},
+        ],
+        'courses': courses('new'),
+      });
+    final before = jsonEncode([server, device]);
+    expect(UnifiedBackupCodec.mergeRestored(server, device), {
+      ...device,
+      'completed': ['a', 'b'],
+      'manualTasks': [
+        task,
+        {...task, 'uid': 'server'},
+        {...task, 'uid': 'device'},
+      ],
+    });
+    expect(jsonEncode([server, device]), before);
+
+    // Values set only on the device survive a copy that lacks them.
+    final set = empty()
+      ..addAll({
+        'theme': 'dark',
+        'moodle': {'server': 'https://moodle.example', 'token': 'new'},
+        'manualTasks': [
+          {...task, 'reminderMinutesBefore': 30},
+        ],
+      });
+    expect(
+      UnifiedBackupCodec.mergeRestored(empty()..['manualTasks'] = [task], set),
+      set,
+    );
+  });
   test('independent step edits merge and a deleted step stays deleted', () {
     Snapshot step(String id) => {
       'id': id,

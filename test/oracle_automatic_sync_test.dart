@@ -10,6 +10,7 @@ import 'package:moodle_reminder/models/deadline.dart';
 import 'package:moodle_reminder/models/task_step.dart';
 import 'package:moodle_reminder/services/calendar_repository.dart';
 import 'package:moodle_reminder/services/local_course_library.dart';
+import 'package:moodle_reminder/services/moodle_api_credentials_store.dart';
 import 'package:moodle_reminder/services/oracle_account_client.dart';
 import 'package:moodle_reminder/services/oracle_account_session_store.dart';
 import 'package:moodle_reminder/services/oracle_automatic_sync.dart';
@@ -374,6 +375,33 @@ void main() {
       expect(result.sent!['manualTasks'], hasLength(3));
       expect(result.base['revision'], 4);
       expect(result.base['writeId'], '4-bbbbbbbbbbbbbbbb');
+    });
+
+    test('disconnected Moodle and default settings stay that way', () async {
+      final result = await run(
+        base: [task('a')],
+        local: [task('a')],
+        get: (_) => http.Response(
+          jsonEncode({
+            'revision': 3,
+            'data': {
+              ...cloudOf([task('a')]),
+              'theme': 'dark',
+              'moodle': {'server': 'https://moodle.example', 'token': 'old'},
+            },
+          }),
+          200,
+        ),
+      );
+      expect(result.state, CloudState.synced);
+      expect(result.sent!['moodle'], isNull);
+      expect(result.sent!['theme'], 'system');
+      expect(
+        await const FlutterSecureStorage().read(
+          key: MoodleApiCredentialsStore.storageKey,
+        ),
+        isNull,
+      );
     });
 
     test('server already pushed past this device loses nothing', () async {

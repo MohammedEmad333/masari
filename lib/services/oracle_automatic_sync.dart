@@ -195,8 +195,7 @@ class OracleAutomaticSync {
         if (restored) {
           // Keep everything from both sides. This device wins conflicts since
           // it has seen newer data than the restored copy.
-          merged = UnifiedBackupCodec.merge(
-            null,
+          merged = UnifiedBackupCodec.mergeRestored(
             remote.data ?? UnifiedBackupCodec.empty(),
             local,
           );

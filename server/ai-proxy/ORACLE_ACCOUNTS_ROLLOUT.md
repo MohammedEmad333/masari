@@ -139,6 +139,59 @@ acknowledgment remain until the current image runs again. It clears them at
 startup and hourly. Before restoring an older database backup, read
 [how devices recover](../../docs/UNIFIED_BACKUP.md#restoring-an-older-server-backup).
 
+### Carry accounts over a restore
+
+A backup does not know accounts created or deleted after it was taken. Without
+this step, new users get a new account ID and an empty workspace, and deleted
+accounts become active again. Do this only if the replaced database can still
+be read.
+
+1. Stop the Accounts API and the AI proxy so nothing changes during the export.
+2. Connect to the **replaced** database with `psql` and export:
+
+   ```sql
+   \copy (SELECT account_id, created_at, disabled_at FROM ai_accounts) TO 'accounts.csv' CSV
+   \copy (SELECT google_sub, account_id, created_at FROM ai_google_oidc_accounts) TO 'identities.csv' CSV
+   ```
+
+3. Connect to the **restored** database, before any service uses it, with
+   `psql -v ON_ERROR_STOP=1` from the same directory:
+
+   ```sql
+   BEGIN;
+   CREATE TEMP TABLE old_accounts (account_id uuid, created_at timestamptz, disabled_at timestamptz) ON COMMIT DROP;
+   CREATE TEMP TABLE old_identities (google_sub text, account_id uuid, created_at timestamptz) ON COMMIT DROP;
+   \copy old_accounts FROM 'accounts.csv' CSV
+   \copy old_identities FROM 'identities.csv' CSV
+   -- Accounts deleted after the backup stay deleted.
+   UPDATE ai_accounts a SET disabled_at = o.disabled_at FROM old_accounts o
+     WHERE a.account_id = o.account_id AND a.disabled_at IS NULL AND o.disabled_at IS NOT NULL;
+   DELETE FROM masari_account_documents WHERE account_id IN (SELECT account_id FROM ai_accounts WHERE disabled_at IS NOT NULL);
+   DELETE FROM masari_account_profiles WHERE account_id IN (SELECT account_id FROM ai_accounts WHERE disabled_at IS NOT NULL);
+   DELETE FROM ai_sessions WHERE account_id IN (SELECT account_id FROM ai_accounts WHERE disabled_at IS NOT NULL);
+   DELETE FROM masari_session_families WHERE account_id IN (SELECT account_id FROM ai_accounts WHERE disabled_at IS NOT NULL);
+   DELETE FROM ai_pairing_codes WHERE account_id IN (SELECT account_id FROM ai_accounts WHERE disabled_at IS NOT NULL);
+   DELETE FROM ai_google_oidc_accounts WHERE account_id IN (SELECT account_id FROM ai_accounts WHERE disabled_at IS NOT NULL);
+   -- Accounts created after the backup keep their IDs.
+   INSERT INTO ai_accounts (account_id, created_at, disabled_at)
+     SELECT account_id, created_at, disabled_at FROM old_accounts ON CONFLICT (account_id) DO NOTHING;
+   INSERT INTO ai_google_oidc_accounts (google_sub, account_id, created_at)
+     SELECT google_sub, account_id, created_at FROM old_identities ON CONFLICT (google_sub) DO NOTHING;
+   -- Must return no rows.
+   SELECT o.account_id FROM old_identities o
+     LEFT JOIN ai_google_oidc_accounts i USING (google_sub, account_id) WHERE i.google_sub IS NULL;
+   ```
+
+   Run `COMMIT;` only if the last query returned no rows. Otherwise run
+   `ROLLBACK;` and investigate.
+
+4. Start the current Accounts image. Its startup cleanup removes the remaining
+   encrypted data of deleted accounts.
+5. Delete both CSV files. They link Google identities to accounts.
+
+Carried-over users sign in with Google again. Their devices then upload the
+data they hold under the same account ID.
+
 For refresh-token rollout, follow the encrypted backup, isolated restore and
 compatibility checks in the [Oracle deployment runbook](ORACLE_DEPLOYMENT.md#session-rollout-and-backup-verification).
 

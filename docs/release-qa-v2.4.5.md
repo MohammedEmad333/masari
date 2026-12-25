@@ -128,6 +128,12 @@ internet access.
   [restore detection](UNIFIED_BACKUP.md#restoring-an-older-server-backup).
   The repeated drill upgraded a server with existing unified backups and
   detected a lost write after the server had passed its revision.
+- **Found and fixed afterwards:** when merging with a restored copy, settings
+  at their default, cleared fields and a disconnected Moodle account went back
+  to the older server values. The device now wins. Tests cover the merge and
+  the sync.
+- **Known limit:** accounts created after the backup need the
+  [carry-over step](../server/ai-proxy/ORACLE_ACCOUNTS_ROLLOUT.md#carry-accounts-over-a-restore).
 
 Not covered: the production host, key, backup archive, active Compose
 definition or retained rollback image.
@@ -137,10 +143,8 @@ definition or retained rollback image.
 The [signed QA run](https://github.com/MohammedEmad333/masari/actions/runs/51462038322)
 passed at `2ba0265f846af637a9bbcc12b6f1b170f3714a9f`. The artifact is
 `masari-oracle-accounts-ai-test-apk`, listed to expire at **2027-01-06 23:26 UTC**.
-Download it after confirming that only documentation and `server/` changed
-since that commit; neither is part of the APK. A
-new build is needed if the artifact becomes unavailable or candidate code
-changes. The earlier PR #224 APK does not contain the combined code. This APK
+It is outdated: the app's restore merge changed after that commit. Build a new
+QA APK before device acceptance. The earlier PR #224 APK does not contain the combined code. This APK
 is only for QA; it is not a published GitHub release or Play upload.
 
 ## Distribution gates — pending

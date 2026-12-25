@@ -258,10 +258,7 @@ class UnifiedBackupCodec {
     if (same(local, remote) || same(base, remote)) return local;
     if (same(base, local)) return remote;
     if (local == null || remote == null) return null;
-    if (local is List &&
-        remote is List &&
-        field != 'hours' &&
-        field != 'offsets') {
+    if (_isRecords(field, local) && _isRecords(field, remote)) {
       Map<String, dynamic> index(List rows) => {
         for (final r in rows) _key(field, r): r,
       };
@@ -292,6 +289,41 @@ class UnifiedBackupCodec {
       };
     }
     return remote;
+  }
+
+  static bool _isRecords(String field, dynamic value) =>
+      value is List && field != 'hours' && field != 'offsets';
+
+  static dynamic _union(String field, dynamic server, dynamic device) {
+    if (_isRecords(field, server) && _isRecords(field, device)) {
+      final own = {for (final r in device) _key(field, r): r};
+      return [
+        for (final r in server)
+          own.containsKey(_key(field, r))
+              ? _union(field, r, own.remove(_key(field, r)))
+              : r,
+        ...own.values,
+      ];
+    }
+    if (server is Map &&
+        device is Map &&
+        field != 'moodle' &&
+        field != 'materials') {
+      return <String, dynamic>{
+        for (final k in device.keys) k: _union(k, server[k], device[k]),
+      };
+    }
+    return device;
+  }
+
+  /// Combines a server copy older than this device's base with the device.
+  /// Items from both sides stay. The device wins every other difference,
+  /// including values that are empty or at their default: unlike a merge
+  /// without a base, those are not mistaken for values that were never set.
+  static Snapshot mergeRestored(Snapshot server, Snapshot device) {
+    validate(server);
+    validate(device);
+    return validate(_union('', server, device));
   }
 
   static Snapshot merge(Snapshot? base, Snapshot local, Snapshot remote) {

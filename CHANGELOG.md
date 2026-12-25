@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Hide task links that carry a token or password, and find the Moodle page in the task description when the calendar gives no link.
+- Fix assignment links from Moodle Web Services when Moodle runs in a subdirectory, and show no link when Moodle omits the page ID.
+
 ## 2.4.5
 
 - Add unified encrypted cloud backup and automatic account sync after explicit Google sign-in for supported calendar feeds, study tasks and plans, group tasks, reminders, preferences, Moodle Web Services credentials and course metadata.

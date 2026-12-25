@@ -30,6 +30,11 @@ class MoodleApiClient {
   final String token;
   final http.Client _client;
 
+  /// [baseUrl] with a trailing slash, so a Moodle subdirectory is kept.
+  Uri get _root => baseUrl.toString().endsWith('/')
+      ? baseUrl
+      : Uri.parse('${baseUrl.toString()}/');
+
   Future<Map<String, dynamic>> siteInfo() async {
     final data = await _request('core_webservice_get_site_info');
     return data;
@@ -73,15 +78,17 @@ class MoodleApiClient {
         final id = (assignment['id'] as num?)?.toInt();
         final due = (assignment['duedate'] as num?)?.toInt() ?? 0;
         if (id == null || due <= 0) continue;
+        final cmid = (assignment['cmid'] as num?)?.toInt();
         deadlines.add(
           Deadline(
             uid: 'moodle-api:$courseId:$id',
             title: assignment['name'] as String? ?? '',
             course: courseName,
             due: DateTime.fromMillisecondsSinceEpoch(due * 1000),
-            url: baseUrl
-                .resolve('mod/assign/view.php?id=${assignment['cmid'] ?? ''}')
-                .toString(),
+            // Moodle can omit the page ID. A link without it opens nothing.
+            url: cmid == null || cmid <= 0
+                ? ''
+                : _root.resolve('mod/assign/view.php?id=$cmid').toString(),
           ),
         );
       }
@@ -93,10 +100,7 @@ class MoodleApiClient {
     String function, [
     Map<String, String> arguments = const {},
   ]) async {
-    final root = baseUrl.toString().endsWith('/')
-        ? baseUrl
-        : Uri.parse('${baseUrl.toString()}/');
-    final endpoint = root.resolve('webservice/rest/server.php');
+    final endpoint = _root.resolve('webservice/rest/server.php');
     final response = await _client
         .post(
           endpoint,

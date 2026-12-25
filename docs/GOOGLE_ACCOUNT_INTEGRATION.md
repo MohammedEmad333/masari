@@ -20,7 +20,7 @@ locally. Home startup, app resume and background sync never launch Google.
 | Legacy bearer | Original one-hour validity, followed by one explicit sign-in |
 
 Account, backup and assistant requests can obtain a fresh access token.
-Opt-in sync retries while the app is foregrounded and pins each sync to the
+Automatic sync retries while the app is foregrounded and pins each sync to the
 configured Oracle account and bearer. PostgreSQL still checks the expected
 backup revision to prevent overwriting a newer device snapshot. During an
 outage, local tasks, plans, library content, calendars and reminders remain
@@ -39,11 +39,12 @@ request quotas remain durable PostgreSQL records. See
 
 ## User data boundaries
 
-- Moodle passwords, browser sessions and private ICS URLs remain on-device.
-- Moodle calendar URLs are encrypted on the device before optional Oracle
-  calendar backup.
-- Personal task and study-plan backups are stored on Oracle after explicit
-  user action or enabled opt-in sync.
+[Unified backup](UNIFIED_BACKUP.md) begins after Google sign-in. The Accounts
+API encrypts study data, calendar URLs and optional Moodle Web Services
+credentials before PostgreSQL persistence. University sessions and local
+attachments stay on device. Legacy personal and calendar records remain
+available through the original endpoints.
+
 - The app's core local tasks, Moodle calendars, course library, offline use
   and notifications remain available without signing in.
 - Existing legacy Firestore documents are not automatically imported,

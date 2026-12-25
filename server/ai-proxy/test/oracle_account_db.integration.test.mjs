@@ -1,3 +1,5 @@
+import { snapshot } from './unified_fixture.mjs';
+import { createUnifiedStore, UNIFIED_SCHEMA } from '../unified_backup.mjs';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 // Database driver is intentionally loaded only in the dedicated PG CI job.
@@ -32,6 +34,7 @@ if (!databaseUrl) {
     await pool.query(GOOGLE_OIDC_ACCOUNT_SCHEMA);
     await pool.query(ACCOUNT_DATA_SCHEMA);
     await pool.query(CONVERSATION_SCHEMA);
+    await pool.query(UNIFIED_SCHEMA);
     await pool.query(DEVICE_SESSION_MIGRATION);
     await pool.query(PAIRING_RATE_SCHEMA);
     sessions = createOracleSessions({ pool });
@@ -39,6 +42,94 @@ if (!databaseUrl) {
     conversations = createOracleConversationStore({ pool, encryptionKey: Buffer.alloc(32, 0x5a) });
     alice = await sessions.createAccount();
     bob = await sessions.createAccount();
+  });
+
+  test('unified ciphertext, owner isolation, CAS, tombstone and erasure', async () => {
+    const owner = await sessions.createAccount();
+    const backups = createUnifiedStore(pool, Buffer.alloc(32, 2));
+    const first = await backups.write(owner, snapshot, 0);
+    assert.equal(first.revision, 1);
+    assert.deepEqual(await backups.get(owner), {revision:1,data:snapshot,writeId:first.writeId});
+    assert.equal(await backups.get(bob), null);
+    const {rows:[row]} = await pool.query('SELECT * FROM masari_account_unified_backups WHERE account_id=$1',[owner]);
+    assert.equal(row.nonce.length, 12);
+    assert.equal(row.auth_tag.length, 16);
+    for (const secret of ['synthetic','example-only-secret','example.org']) {
+      assert.equal(row.ciphertext.includes(secret), false);
+    }
+    await assert.rejects(createUnifiedStore(pool, Buffer.alloc(32, 3)).get(owner));
+    const race = await Promise.allSettled([1,2].map(()=>backups.write(owner,snapshot,1)));
+    assert.equal(race.filter(x=>x.status==='fulfilled').length,1);
+    const marker = await backups.write(owner,null,2);
+    assert.equal(marker.revision,3);
+    assert.deepEqual(await backups.get(owner),{revision:3,data:null,writeId:marker.writeId});
+    await assert.rejects(backups.write(owner,snapshot,0),BackupConflictError);
+    await store.deleteAccount(owner);
+    assert.equal(await backups.get(owner),null);
+    await assert.rejects(backups.write(owner,snapshot,0),BackupConflictError);
+  });
+
+  test('write history reveals a restore from an older copy, even after new writes', async () => {
+    const owner = await sessions.createAccount();
+    const backups = createUnifiedStore(pool, Buffer.alloc(32, 2));
+    const first = await backups.write(owner, snapshot, 0);
+    const { rows: [saved] } = await pool.query(
+      'SELECT * FROM masari_account_unified_backups WHERE account_id=$1', [owner],
+    );
+    const second = await backups.write(owner, snapshot, 1);
+    assert.equal((await backups.get(owner, first.writeId)).baseKnown, true);
+    assert.equal((await backups.get(owner, second.writeId)).baseKnown, true);
+    await pool.query(
+      `UPDATE masari_account_unified_backups
+       SET revision=$2,nonce=$3,ciphertext=$4,auth_tag=$5,write_ids=$6 WHERE account_id=$1`,
+      [owner, saved.revision, saved.nonce, saved.ciphertext, saved.auth_tag, saved.write_ids],
+    );
+    await backups.write(owner, snapshot, 1);
+    const latest = await backups.write(owner, snapshot, 2);
+    assert.equal((await backups.get(owner, first.writeId)).baseKnown, true);
+    assert.equal((await backups.get(owner, second.writeId)).baseKnown, false);
+    // A server without write IDs may write in between.
+    await pool.query("UPDATE masari_account_unified_backups SET write_ids='{}' WHERE account_id=$1", [owner]);
+    assert.equal((await backups.get(owner)).writeId, undefined);
+    // History stays bounded and keeps the newest entries.
+    await pool.query(`UPDATE masari_account_unified_backups SET write_ids=
+      ARRAY(SELECT '1-' || lpad(to_hex(n),16,'0') FROM generate_series(1,500) n) WHERE account_id=$1`, [owner]);
+    const next = await backups.write(owner, snapshot, latest.revision);
+    const { rows: [{ write_ids: ids }] } = await pool.query(
+      'SELECT write_ids FROM masari_account_unified_backups WHERE account_id=$1', [owner],
+    );
+    assert.equal(ids.length, 500);
+    assert.equal(ids[0], '1-0000000000000002');
+    assert.equal(ids.at(-1), next.writeId);
+  });
+
+  test('data left by an older server is purged for deleted accounts only', async () => {
+    const [deleted, active] = [await sessions.createAccount(), await sessions.createAccount()];
+    const backups = createUnifiedStore(pool, Buffer.alloc(32, 2));
+    const createdAt = new Date('2026-12-10T10:00:00.000Z');
+    for (const owner of [deleted, active]) {
+      const id = randomUUID();
+      await backups.write(owner, snapshot, 0);
+      await conversations.createConversation(owner, { id, title: 'Chat', createdAt });
+      await conversations.appendMessages(owner, id, [
+        { id: randomUUID(), role: 'user', content: 'Message', createdAt },
+      ]);
+      await store.acceptAssistantPrivacy(owner);
+    }
+    const counts = async owner => Promise.all([
+      'masari_account_unified_backups', 'masari_ai_conversations',
+      'masari_ai_conversation_messages', 'masari_assistant_privacy_ack',
+    ].map(async table => (await pool.query(
+      `SELECT 1 FROM ${table} WHERE account_id=$1`, [owner],
+    )).rowCount));
+    // The older server disables the account but does not know these tables.
+    await pool.query('UPDATE ai_accounts SET disabled_at=now() WHERE account_id=$1', [deleted]);
+    assert.deepEqual(await counts(deleted), [1, 1, 1, 1]);
+    await store.purgeDeletedAccounts();
+    await store.purgeDeletedAccounts();
+    assert.deepEqual(await counts(deleted), [0, 0, 0, 0]);
+    assert.deepEqual(await counts(active), [1, 1, 1, 1]);
+    assert.deepEqual((await backups.get(active)).data, snapshot);
   });
 
   after(async () => {

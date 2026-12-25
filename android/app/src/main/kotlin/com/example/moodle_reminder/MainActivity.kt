@@ -10,6 +10,31 @@ import io.flutter.plugin.common.StandardMethodCodec
 class MainActivity : FlutterActivity() {
     private var pendingCourseLink: String? = null
     private var courseChannel: MethodChannel? = null
+    private var dictationChannel: MethodChannel? = null
+    private var dictation: AssistantDictation? = null
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        dictation?.onPermissionResult(requestCode)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        dictation?.onWindowFocusChanged(hasFocus)
+    }
+
+    override fun onStop() {
+        dictation?.cancel()
+        super.onStop()
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        dictation?.cancel()
+        dictationChannel?.setMethodCallHandler(null)
+        dictationChannel = null
+        dictation = null
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -54,6 +79,11 @@ class MainActivity : FlutterActivity() {
             }
         }
         val messenger = flutterEngine.dartExecutor.binaryMessenger
+        val channel = MethodChannel(messenger, "moodle_reminder/assistant_dictation")
+        dictationChannel = channel
+        dictation = AssistantDictation(this) { session, text ->
+            channel.invokeMethod("partial", mapOf("previewSession" to session, "text" to text))
+        }.also(channel::setMethodCallHandler)
         MethodChannel(
             messenger,
             "moodle_reminder/oracle_session_storage",

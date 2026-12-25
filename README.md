@@ -20,7 +20,7 @@
 
 ## Project status
 
-- Current repository version: **2.4.4+29**. See GitHub Releases for the latest published APK.
+- Candidate source version: **2.4.5+30** in [PR #234](https://github.com/MohammedEmad333/masari/pull/234); it is not yet released. The latest published APK remains **v2.4.4** until an approved main-branch release.
 - Official Android application ID: `com.mohammedemad333.masari`.
 - The latest official APK is published through GitHub Releases. CI smoke artifacts are not distribution builds.
 - The app is local-first. Moodle calendar data, manual tasks, study plans, course materials and reminders remain useful without an account or network connection, subject to the data already cached on the device.
@@ -40,7 +40,7 @@
 
 ## Account and cloud architecture
 
-Firebase Core, Firebase Authentication, Firebase App Check and Cloud Firestore are not runtime dependencies of the current application. Optional account features use Google OpenID Connect through the Masari Oracle Accounts API. Oracle issues device sessions. Account profiles, credential hashes, personal backups, encrypted calendar backups and AI quotas use the Masari PostgreSQL database.
+Firebase Core, Firebase Authentication, Firebase App Check and Cloud Firestore are not runtime dependencies of the current application. Optional account features use Google OpenID Connect through the Masari Oracle Accounts API. Oracle issues device sessions. Account profiles, credential hashes, unified encrypted account snapshots and AI quotas use the Masari PostgreSQL database. Legacy personal and passphrase-encrypted calendar backup endpoints remain available for compatible older clients.
 
 Google sign-in is explicit and optional: opening Masari and background synchronization never launch Google authentication. Cloud requests can renew the 15-minute access token without opening Google. The session can last up to 30 days without renewal and up to 90 days in total. Local features remain usable offline and after session expiry. The AI proxy accepts Oracle-issued bearer sessions and reserves durable quotas in PostgreSQL before calling an external model provider. The provider receives the submitted question, the response language and a bounded set of recent turns from the current chat for context. When Groq-only routing is enabled and the account has accepted the notice, only Groq receives that text. The assistant is unavailable without an eligible request or when Groq is unavailable. See the separate [Study Assistant Privacy Notice](docs/STUDY_ASSISTANT_PRIVACY.md) for provider routing and how the acknowledgment works. The assistant does not read Moodle calendars, local tasks, notes, tokens or backup contents, and it cannot edit Masari data.
 
@@ -50,13 +50,13 @@ Google sign-in is explicit and optional: opening Masari and background synchroni
 
 [Read the Study Assistant Privacy Notice in English or Arabic](docs/STUDY_ASSISTANT_PRIVACY.md).
 
-- The private Moodle iCalendar URL is a secret and is stored with Android secure storage.
+- The private Moodle iCalendar URL is a secret: it is held in Android secure storage locally and encrypted by the Accounts API when included in a unified cloud snapshot.
 - Masari does not ask for a Moodle password.
-- Calendar links are encrypted on-device before optional Oracle backup.
+- [Unified sync](docs/UNIFIED_BACKUP.md) starts on sign-in. The server encrypts calendar links and Moodle API credentials before storage.
 - Android Secure Storage holds the session credentials. PostgreSQL stores token hashes and the expiry and revocation state for each device.
 - AI requests require an Oracle session. The proxy does not log prompts, bearer tokens or provider response bodies.
 - The app screens obvious links and credential-like strings from AI prompts, but users should still avoid submitting personal or confidential information.
-- Android backup rules exclude device-bound secure-storage preferences. Users must reconnect private Moodle links and re-enter optional API credentials after moving to a new device.
+- Android backup rules exclude device-bound secure-storage preferences. A new device can restore supported data from a successful unified sync. Local attachments remain on the original device.
 
 See [SECURITY.md](SECURITY.md) and the [documentation index](docs/README.md).
 
@@ -89,11 +89,17 @@ The Flutter CI workflow also builds an Android APK smoke artifact and a temporar
 ### AI proxy checks
 
 ```bash
+# From the repository root
 cd server/ai-proxy
+npm install --no-audit --no-fund --ignore-scripts --no-package-lock
 npm test
 ```
 
-The server test suite includes Node tests and PostgreSQL integration coverage in CI. Do not run production deployment commands as part of local tests.
+The server does not track an npm lockfile, so use the same
+install command as CI rather than `npm ci`. Without `MASARI_TEST_PG_URL`,
+PostgreSQL integration tests are skipped. See the
+[fresh-clone checklist](CONTRIBUTING.md#fresh-clone-smoke-checklist) for
+local Android and isolated database checks.
 
 ## Release process
 

@@ -1,3 +1,4 @@
+import { snapshot } from './unified_fixture.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
@@ -25,6 +26,8 @@ function fixture({ reserveRefresh, refreshSession, revokeRefreshSession } = {}) 
   const conversations = new Map();
   let enrolled = false;
   const handler = createOracleAccountHandler({
+    unified: {get: async (id,base)=>documents.has(id)?{...documents.get(id),...(base!==undefined&&{baseKnown:base===documents.get(id).writeId})}:null,
+      write:async (id,data,n)=>{const saved={revision:n+1,writeId:`${n+1}-${'a'.repeat(16)}`};documents.set(id,{data,...saved});return saved;}},
     authenticate: async token => revoked.has(token) ? null :
       token === tokenA ? { uid: a } : token === tokenB ? { uid: b } : null,
     verifyGoogle: async token => {
@@ -339,4 +342,29 @@ test('conversation API rejects invalid IDs, unsafe titles and invalid message ro
  assert.equal((await f.request('POST','/v1/assistant/conversations',tokenA,{id:'bad',title:'x',createdAt:'2026-12-10T10:00:00Z'})).status,400);
  assert.equal((await f.request('POST','/v1/assistant/conversations',tokenA,{id,title:'https://secret.example',createdAt:'2026-12-10T10:00:00Z'})).status,400);
  assert.equal((await f.request('POST','/v1/assistant/conversations/'+id+'/messages',tokenA,{messages:[{id:'bad',role:'system',content:'unsafe',createdAt:'bad'}]})).status,400);
+});
+
+test('unified API binds owner and rejects malformed, unversioned and oversized input',async()=>{
+ const {request}=fixture();
+ const path='/v1/backups/unified';
+ const headers={'x-backup-revision':'0'};
+ const put=data=>request('PUT',path,tokenA,{data},headers);
+ assert.equal((await request('PUT',path,tokenA,{data:snapshot})).status,400);
+ for(const extra of [{account_id:b},{cookies:[]},{schema:2},{plans:[{}]},{theme:1},
+   {calendars:[{url:'https://example.org/?sesskey=x',label:''}]},
+   {courses:[{id:'1',name:'a',chapters:[{id:'2',name:'b',materials:[
+     {id:'3',title:'doc',isLink:false,value:'/private/doc.pdf'}]}]}]}]){
+   assert.equal((await put({...snapshot,...extra})).status,400);
+ }
+ assert.equal((await put({big:'a'.repeat(4194304)})).status,413);
+ const saved=await put(snapshot);
+ assert.equal(saved.status,200);
+ assert.deepEqual(saved.body,{revision:1,writeId:'1-'+'a'.repeat(16),status:'saved'});
+ const known=base=>request('GET',path,tokenA,undefined,{'x-backup-base':base});
+ assert.equal((await known(saved.body.writeId)).body.baseKnown,true);
+ assert.equal((await known('1-'+'b'.repeat(16))).body.baseKnown,false);
+ assert.equal((await known('bad')).status,400);
+ assert.equal((await request('GET',path,tokenB)).status,404);
+ assert.deepEqual((await request('GET',path,tokenA)).body.data,snapshot);
+ assert.equal((await request('DELETE',path,tokenA,undefined,{'x-backup-revision':'1'})).status,200);
 });

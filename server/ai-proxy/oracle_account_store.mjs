@@ -172,6 +172,7 @@ export function createOracleAccountStore({ pool } = {}) {
       if (locked.rowCount !== 1) throw new Error('Account unavailable');
       // Keep a non-identifying disabled UUID record to prevent FK races.
       await client.query('UPDATE ai_accounts SET disabled_at=now() WHERE account_id=$1', [accountId]);
+      await client.query('DELETE FROM masari_account_unified_backups WHERE account_id=$1', [accountId]);
       await client.query('DELETE FROM masari_ai_conversations WHERE account_id=$1', [accountId]);
       await client.query('DELETE FROM masari_account_documents WHERE account_id=$1', [accountId]);
       await client.query('DELETE FROM masari_assistant_privacy_ack WHERE account_id=$1', [accountId]);
@@ -191,5 +192,15 @@ export function createOracleAccountStore({ pool } = {}) {
       client.release();
     }
   }
-  return { getProfile, updateProfile, hasAssistantPrivacyAck, acceptAssistantPrivacy, getDocument, getDocumentWithRevision, putDocument, deleteDocument, deleteAccount };
+  // An older server, active during a rollback, deletes accounts without knowing
+  // about newer tables. Erase what it left behind; disabled accounts never return.
+  async function purgeDeletedAccounts() {
+    for (const table of [
+      'masari_account_unified_backups', 'masari_ai_conversations', 'masari_assistant_privacy_ack',
+    ]) {
+      await pool.query(`DELETE FROM ${table} WHERE account_id IN
+        (SELECT account_id FROM ai_accounts WHERE disabled_at IS NOT NULL)`);
+    }
+  }
+  return { purgeDeletedAccounts, getProfile, updateProfile, hasAssistantPrivacyAck, acceptAssistantPrivacy, getDocument, getDocumentWithRevision, putDocument, deleteDocument, deleteAccount };
 }

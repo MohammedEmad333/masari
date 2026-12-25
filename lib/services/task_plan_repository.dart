@@ -1,3 +1,4 @@
+import 'unified_changes.dart';
 import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
@@ -63,5 +64,6 @@ class TaskPlanRepository {
     if (!await prefs.setString(storageKey, jsonEncode(serialized))) {
       throw StateError('Could not save task plans locally');
     }
+    unifiedChanges.add(null);
   }
 }

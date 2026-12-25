@@ -1,6 +1,7 @@
 import http from 'node:http';
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
+import { handlePoolErrors } from './postgres_pool_errors.mjs';
 import { createPostgresQuota, QUOTA_SCHEMA } from './postgres_quota.mjs';
 import { createRequestHandler } from './core.mjs';
 import { createCompletion, loadGroqConfig } from './completions.mjs';
@@ -22,7 +23,7 @@ const pgOptions = passwordFile ? {
   database: 'masari_ai',
   password: readFileSync(passwordFile, 'utf8').trim(),
 } : { connectionString };
-const pool = new pg.Pool({ ...pgOptions, max: 4, connectionTimeoutMillis: 5000 });
+const pool = handlePoolErrors(new pg.Pool({ ...pgOptions, max: 4, connectionTimeoutMillis: 5000 }));
 
 await pool.query(SESSION_SCHEMA);
 await pool.query(PAIRING_SCHEMA);

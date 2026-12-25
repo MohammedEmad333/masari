@@ -28,6 +28,12 @@ class AiAssistantClient {
   static const configuredUrl = String.fromEnvironment('MASARI_AI_PROXY_URL');
   static bool get isConfigured => _validEndpoint(Uri.tryParse(configuredUrl));
 
+  // Mirrors the server-side check, for both the prompt and earlier turns.
+  static final _sensitiveContent = RegExp(
+    r'authtoken|export_execute\.php|https?://|bearer\s|password\s*[:=]|AIza[0-9A-Za-z_-]{10,}',
+    caseSensitive: false,
+  );
+
   final http.Client _http;
   final bool _ownsClient;
   final Uri? _endpoint;
@@ -78,20 +84,14 @@ class AiAssistantClient {
     if (history.any(
       (item) =>
           item['role'] == 'user' &&
-          RegExp(
-            r'authtoken|export_execute\\.php|https?://|bearer\\s|password\\s*[:=]|AIza[0-9A-Za-z_-]{10,}',
-            caseSensitive: false,
-          ).hasMatch(item['content']!),
+          _sensitiveContent.hasMatch(item['content']!),
     )) {
       throw const AiAssistantException('sensitive_content');
     }
     if (!{'ar', 'en'}.contains(language)) {
       throw const AiAssistantException('invalid_language');
     }
-    if (RegExp(
-      r'authtoken|export_execute\.php|https?://|bearer\s|password\s*[:=]|AIza[0-9A-Za-z_-]{10,}',
-      caseSensitive: false,
-    ).hasMatch(prompt)) {
+    if (_sensitiveContent.hasMatch(prompt)) {
       throw const AiAssistantException('sensitive_content');
     }
 

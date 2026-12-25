@@ -7,6 +7,7 @@ import { createPairingRateLimiter, PAIRING_RATE_SCHEMA } from '../oracle_pairing
 import { PAIRING_SCHEMA } from '../oracle_pairing.mjs';
 import { createGoogleOidcAccounts, GOOGLE_OIDC_ACCOUNT_SCHEMA } from '../oracle_google_oidc_accounts.mjs';
 import { createOracleConversationStore, CONVERSATION_SCHEMA } from '../oracle_conversation_store.mjs';
+import { handlePoolErrors } from '../postgres_pool_errors.mjs';
 import { randomUUID } from 'node:crypto';
 import {
   ACCOUNT_DATA_SCHEMA, BackupConflictError, createOracleAccountStore,
@@ -318,5 +319,38 @@ if (!databaseUrl) {
     await anotherWorker(key);
     await assert.rejects(anotherWorker(key), { code: 'pairing_rate_exceeded' });
     await available(key + '-other');
+  });
+
+  test('dropped PostgreSQL connections are survived while idle and mid-transaction', async () => {
+    const lines = [];
+    const fragile = handlePoolErrors(
+      new pg.Pool({ connectionString: databaseUrl, max: 1 }), { log: line => lines.push(line) });
+    const drop = async (client, pid) => {
+      const closed = new Promise(resolve => client.once('end', resolve));
+      await pool.query('SELECT pg_terminate_backend($1)', [pid]);
+      await closed;
+    };
+    try {
+      const idle = await fragile.connect();
+      const idlePid = (await idle.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+      idle.release();
+      await drop(idle, idlePid);
+
+      const busy = await fragile.connect();
+      await busy.query('BEGIN');
+      const busyPid = (await busy.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+      assert.notEqual(busyPid, idlePid);
+      await drop(busy, busyPid);
+      await assert.rejects(busy.query('COMMIT'));
+      busy.release();
+
+      assert.equal((await fragile.query('SELECT 1 AS ok')).rows[0].ok, 1);
+      assert.deepEqual(lines.map(line => JSON.parse(line)), [
+        { event: 'postgres_connection_lost', code: '57P01' },
+        { event: 'postgres_connection_lost', code: '57P01' },
+      ]);
+    } finally {
+      await fragile.end();
+    }
   });
 }

@@ -2,6 +2,7 @@
 import http from 'node:http';
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
+import { handlePoolErrors } from './postgres_pool_errors.mjs';
 import { createGoogleOidcVerifier } from './google_oidc.mjs';
 import { createOracleSessions, SESSION_SCHEMA } from './oracle_sessions.mjs';
 import { createOracleDeviceSessions, DEVICE_SESSION_MIGRATION } from './oracle_device_sessions.mjs';
@@ -22,7 +23,7 @@ const options = passwordFile ? {
   database: 'masari_ai',
   password: readFileSync(passwordFile, 'utf8').trim(),
 } : { connectionString };
-const pool = new pg.Pool({ ...options, max: 5, connectionTimeoutMillis: 5000 });
+const pool = handlePoolErrors(new pg.Pool({ ...options, max: 5, connectionTimeoutMillis: 5000 }));
 const conversationKeyFile = process.env.MASARI_CONVERSATION_ENCRYPTION_KEY_FILE;
 if (!conversationKeyFile) throw new Error('Conversation encryption key file required');
 const conversationEncryptionKey = readFileSync(conversationKeyFile);

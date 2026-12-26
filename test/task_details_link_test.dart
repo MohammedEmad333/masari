@@ -49,7 +49,7 @@ void main() {
       final matcher = shown ? findsOneWidget : findsNothing;
       expect(find.text('Open in Moodle'), matcher);
       expect(find.text('Copy link'), matcher);
-      expect(find.text(url), matcher);
+      expect(find.textContaining('token=secret'), findsNothing);
       await tester.pumpWidget(const SizedBox());
     });
   }

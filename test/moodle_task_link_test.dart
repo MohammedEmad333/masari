@@ -73,4 +73,54 @@ void main() {
     expect(resolve(description: 'https://example.edu/a?id=1'), isNull);
     expect(resolve(description: '$site/mod/quiz/view.php?id='), isNull);
   });
+
+  final due = DateTime.utc(2030, 1, 2, 21, 59);
+  Deadline event(String uid, {String title = 'Assignment #4 مستحق'}) =>
+      Deadline(uid: uid, title: title, due: due);
+
+  test('builds the calendar day from a Moodle event', () {
+    final time = due.millisecondsSinceEpoch ~/ 1000;
+    for (final (uid, base) in [
+      ('123@moodle.example.edu', site),
+      ('source-1:123@moodle.example.edu', site),
+      ('123@example.edu/moodle', 'https://example.edu/moodle'),
+    ]) {
+      expect(
+        MoodleTaskLink.calendarDay(event(uid)).toString(),
+        '$base/calendar/view.php?view=day&time=$time#event_123',
+      );
+    }
+    for (final uid in ['manual-1', 'abc@moodle.example.edu', '12@x', '']) {
+      expect(MoodleTaskLink.calendarDay(event(uid)), isNull, reason: uid);
+    }
+  });
+
+  test('borrows the page from the same task in a connected account', () {
+    Deadline api(String title, int id) => Deadline(
+      uid: 'api-$id',
+      title: title,
+      due: due,
+      url: '$site/mod/assign/view.php?id=$id',
+    );
+    final task = event('123@moodle.example.edu');
+    Uri? find(List<Deadline> others) =>
+        MoodleTaskLink.resolve(task, others: [task, ...others]);
+    expect(
+      find([api('Assignment #4', 9)]).toString(),
+      '$site/mod/assign/view.php?id=9',
+    );
+    expect(find([api('Assignment #', 9)]), isNull);
+    expect(find([api('Quiz 1', 9)]), isNull);
+    expect(find([api('Assignment #4', 9), api('Assignment #4', 10)]), isNull);
+  });
+
+  test('joins list stars with their text', () {
+    expect(
+      MoodleTaskLink.tidy(
+        'ملاحظات:\n\n *\nالأولى.\n\n *\nالثانية.\n\n\n\nنهاية',
+      ),
+      'ملاحظات:\n• الأولى.\n• الثانية.\n\nنهاية',
+    );
+    expect(MoodleTaskLink.tidy('2 * 3\n*bold* text'), '2 * 3\n*bold* text');
+  });
 }

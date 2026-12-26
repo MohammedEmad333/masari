@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/deadline.dart';
 import '../models/task_step.dart';
+import '../services/localized_text.dart';
 import '../services/study_insights.dart';
 import '../services/task_plan_repository.dart';
 import '../theme/masari_theme.dart';
@@ -163,7 +164,7 @@ class _TaskPlansScreenState extends State<TaskPlansScreen> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(tr('Delete step?', 'حذف الخطوة؟')),
-        content: Text(step.title),
+        content: Text(ownText(step.title, arabic: widget.arabic)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
@@ -252,7 +253,10 @@ class _TaskPlansScreenState extends State<TaskPlansScreen> {
         margin: const EdgeInsets.only(bottom: 8),
         clipBehavior: Clip.antiAlias,
         child: ListTile(
-          title: Text(deadline.title, style: MasariTheme.taskTitle),
+          title: Text(
+            ownText(deadline.title, arabic: widget.arabic),
+            style: MasariTheme.taskTitle,
+          ),
           subtitle: Text(tr('No steps yet', 'لا خطوات بعد')),
           trailing: IconButton(
             tooltip: tr('Add step', 'إضافة خطوة'),
@@ -271,7 +275,7 @@ class _TaskPlansScreenState extends State<TaskPlansScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              deadline.title,
+              ownText(deadline.title, arabic: widget.arabic),
               style: Theme.of(
                 context,
               ).textTheme.bodyLarge?.merge(MasariTheme.taskTitle),
@@ -285,7 +289,7 @@ class _TaskPlansScreenState extends State<TaskPlansScreen> {
             for (final step in steps)
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: Text(step.title),
+                title: Text(ownText(step.title, arabic: widget.arabic)),
                 subtitle: Text(
                   MaterialLocalizations.of(
                     context,

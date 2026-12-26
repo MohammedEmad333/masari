@@ -199,8 +199,8 @@ class _LocalCoursesScreenState extends State<LocalCoursesScreen> {
           ),
           content: Text(
             t(
-              '${preview.name}: ${CountNoun.chapter.text(preview.chapters, arabic: false)}, ${CountNoun.file.text(preview.files, arabic: false)}, ${CountNoun.link.text(preview.links, arabic: false)}. ${changes == null ? 'Import as a new course?' : 'New chapters: ${changes.newChapters}. New files: ${changes.newFiles}. Changed file versions: ${changes.changedFiles}. Duplicates skipped: ${changes.duplicateFiles}. New links: ${changes.newLinks}. Existing files stay untouched.'}',
-              '${preview.name}: ${CountNoun.chapter.text(preview.chapters, arabic: true)}، ${CountNoun.file.text(preview.files, arabic: true)}، ${CountNoun.link.text(preview.links, arabic: true)}. ${changes == null ? 'استيراد كمساق جديد؟' : 'فصول جديدة: ${changes.newChapters}. ملفات جديدة: ${changes.newFiles}. نسخ ملفات محدّثة: ${changes.changedFiles}. ملفات مكررة سيتم تخطيها: ${changes.duplicateFiles}. روابط جديدة: ${changes.newLinks}. ستبقى ملفاتك الحالية محفوظة.'}',
+              '${ownText(preview.name, arabic: widget.arabic)}: ${CountNoun.chapter.text(preview.chapters, arabic: false)}, ${CountNoun.file.text(preview.files, arabic: false)}, ${CountNoun.link.text(preview.links, arabic: false)}. ${changes == null ? 'Import as a new course?' : 'New chapters: ${changes.newChapters}. New files: ${changes.newFiles}. Changed file versions: ${changes.changedFiles}. Duplicates skipped: ${changes.duplicateFiles}. New links: ${changes.newLinks}. Existing files stay untouched.'}',
+              '${ownText(preview.name, arabic: widget.arabic)}: ${CountNoun.chapter.text(preview.chapters, arabic: true)}، ${CountNoun.file.text(preview.files, arabic: true)}، ${CountNoun.link.text(preview.links, arabic: true)}. ${changes == null ? 'استيراد كمساق جديد؟' : 'فصول جديدة: ${changes.newChapters}. ملفات جديدة: ${changes.newFiles}. نسخ ملفات محدّثة: ${changes.changedFiles}. ملفات مكررة سيتم تخطيها: ${changes.duplicateFiles}. روابط جديدة: ${changes.newLinks}. ستبقى ملفاتك الحالية محفوظة.'}',
             ),
           ),
           actions: [
@@ -315,7 +315,10 @@ class _LocalCoursesScreenState extends State<LocalCoursesScreen> {
                 ),
               ),
               const SizedBox(height: 12),
-              Text(course.name, textAlign: TextAlign.center),
+              Text(
+                ownText(course.name, arabic: widget.arabic),
+                textAlign: TextAlign.center,
+              ),
               Text(
                 t(
                   'Scan this QR code and open the link with Masari.',
@@ -399,7 +402,10 @@ class _LocalCoursesScreenState extends State<LocalCoursesScreen> {
             child: ListView(
               shrinkWrap: true,
               children: [
-                Text(course.name, style: Theme.of(ctx).textTheme.titleLarge),
+                Text(
+                  ownText(course.name, arabic: widget.arabic),
+                  style: Theme.of(ctx).textTheme.titleLarge,
+                ),
                 Text(
                   '${CountNoun.chapter.text(course.chapters.length, arabic: widget.arabic)} • '
                   '${CountNoun.link.text(linkCount, arabic: widget.arabic)}',
@@ -414,7 +420,7 @@ class _LocalCoursesScreenState extends State<LocalCoursesScreen> {
                 const Divider(),
                 for (final chapter in course.chapters)
                   ExpansionTile(
-                    title: Text(chapter.name),
+                    title: Text(ownText(chapter.name, arabic: widget.arabic)),
                     subtitle: Text(
                       CountNoun.link.text(
                         chapter.materials.length,
@@ -426,7 +432,9 @@ class _LocalCoursesScreenState extends State<LocalCoursesScreen> {
                         ListTile(
                           dense: true,
                           leading: const Icon(Icons.link),
-                          title: Text(material.title),
+                          title: Text(
+                            ownText(material.title, arabic: widget.arabic),
+                          ),
                           subtitle: Text(
                             material.value,
                             maxLines: 2,
@@ -802,7 +810,7 @@ class _LocalCoursesScreenState extends State<LocalCoursesScreen> {
                       key: ValueKey(course.id),
                       // Leaves room for the menu while showing that this expands.
                       controlAffinity: ListTileControlAffinity.leading,
-                      title: Text(course.name),
+                      title: Text(ownText(course.name, arabic: widget.arabic)),
                       subtitle: Text(
                         '${CountNoun.chapter.text(course.chapters.length, arabic: widget.arabic)} • '
                         '${CountNoun.material.text(localCourseMaterialCount(course), arabic: widget.arabic)}',
@@ -845,7 +853,9 @@ class _LocalCoursesScreenState extends State<LocalCoursesScreen> {
                           ExpansionTile(
                             key: ValueKey(chapter.id),
                             controlAffinity: ListTileControlAffinity.leading,
-                            title: Text(chapter.name),
+                            title: Text(
+                              ownText(chapter.name, arabic: widget.arabic),
+                            ),
                             subtitle: Text(
                               '${CountNoun.file.text(localChapterFileCount(chapter), arabic: widget.arabic)} • '
                               '${CountNoun.link.text(localChapterLinkCount(chapter), arabic: widget.arabic)}',

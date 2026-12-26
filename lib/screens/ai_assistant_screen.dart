@@ -739,9 +739,16 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
           result.status == 'installed_alternative' &&
           alternativeTag != null &&
           alternativeLanguage != null;
+      // The region only matters when both are the same language.
+      String short(String name) => name.split(' (').first;
+      final shortAlternative =
+          alternativeLanguage == null ||
+              short(alternativeLanguage) == short(language)
+          ? alternativeLanguage
+          : short(alternativeLanguage);
       final settingsTip = t(
-        'In Android Settings, search for "offline speech recognition" and install the language pack if offered. You can still type your message.',
-        'ابحث في إعدادات أندرويد عن "التعرّف على الكلام بلا إنترنت" وثبّت حزمة اللغة إن توفرت. يمكنك كتابة رسالتك.',
+        'Search Android Settings for "offline speech recognition" to see if you can add it. You can still type your message.',
+        'ابحث في إعدادات أندرويد عن "التعرّف على الكلام بلا إنترنت" لمعرفة إن كان يمكنك إضافتها. يمكنك كتابة رسالتك.',
       );
       final noTextReason = switch (result.status) {
         'speech_input_timeout' => t(
@@ -812,16 +819,16 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
           'قطع أندرويد الاتصال بخدمة الإملاء على الجهاز. يمكنك كتابة رسالتك.',
         ),
         'language_unavailable' => t(
-          'The local language model is not ready for $language. $settingsTip',
-          'النموذج المحلي غير جاهز للغة $language. $settingsTip',
+          '$language is not installed for dictation on this phone. $settingsTip',
+          'اللغة $language غير مثبّتة للإملاء على هاتفك. $settingsTip',
         ),
         'language_unsupported' => t(
-          'The on-device speech service does not support $language. $settingsTip',
-          'خدمة الإملاء على الجهاز لا تدعم اللغة $language. $settingsTip',
+          'Dictation on this phone does not support $language. $settingsTip',
+          'الإملاء على هاتفك لا يدعم اللغة $language. $settingsTip',
         ),
         'installed_alternative' when offer => t(
-          '$language is not ready for on-device dictation. You can dictate in $alternativeLanguage for this message, or type instead.',
-          'اللغة $language غير جاهزة للإملاء على الجهاز. يمكنك إملاء هذه الرسالة باللغة $alternativeLanguage أو كتابتها.',
+          'Dictation in $language is not ready on this phone.',
+          'الإملاء باللغة $language غير جاهز على هاتفك.',
         ),
         'alternative_not_ready' => t(
           'Masari could not confirm the alternate language is still installed. Tap the microphone to check again, or type your message.',
@@ -862,6 +869,8 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
             content: Text(message),
             behavior: SnackBarBehavior.floating,
             persist: false,
+            // Keep the button beside the text unless its label is long.
+            actionOverflowThreshold: .5,
             duration: Duration(
               seconds: offer
                   ? 12
@@ -872,7 +881,10 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
             ),
             action: offer
                 ? SnackBarAction(
-                    label: t('Use it', 'استخدمها'),
+                    label: t(
+                      'Use $shortAlternative',
+                      'استخدم $shortAlternative',
+                    ),
                     onPressed: () {
                       if (canApply() && !_dictating) {
                         unawaited(

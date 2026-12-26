@@ -1,5 +1,6 @@
 import '../models/deadline.dart';
 import 'ics_parser.dart';
+import 'localized_text.dart';
 import 'pomodoro_state.dart';
 
 /// User-facing notification copy; source-provided task/course names are
@@ -24,12 +25,13 @@ class NotificationText {
             ? 'حان وقت استراحة 5 دقائق.'
             : 'Time for a 5-minute break.');
 
-  static String dueSoon(Deadline deadline, {required bool arabic}) =>
-      arabic ? 'اقترب موعد: ${deadline.title}' : 'Due soon: ${deadline.title}';
+  static String dueSoon(Deadline deadline, {required bool arabic}) => arabic
+      ? 'اقترب موعد: ${ownText(deadline.title, arabic: arabic)}'
+      : 'Due soon: ${ownText(deadline.title, arabic: arabic)}';
 
   static String dueNow(Deadline deadline, {required bool arabic}) => arabic
-      ? 'حان موعد: ${deadline.title}'
-      : 'Deadline now: ${deadline.title}';
+      ? 'حان موعد: ${ownText(deadline.title, arabic: arabic)}'
+      : 'Deadline now: ${ownText(deadline.title, arabic: arabic)}';
 
   static String remainingHours(int hours, {required bool arabic}) {
     if (hours % 24 == 0) {
@@ -71,7 +73,9 @@ class NotificationText {
   }
 
   static String body(Deadline deadline, String prefix, {required bool arabic}) {
-    final course = deadline.course.isEmpty ? '' : '${deadline.course} • ';
+    final course = deadline.course.isEmpty
+        ? ''
+        : '${ownText(deadline.course, arabic: arabic)} • ';
     return '$prefix • $course${formatDue(deadline.due, arabic: arabic)}';
   }
 }

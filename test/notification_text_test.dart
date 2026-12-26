@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:moodle_reminder/models/deadline.dart';
 import 'package:moodle_reminder/services/ics_parser.dart';
+import 'package:moodle_reminder/services/localized_text.dart';
 import 'package:moodle_reminder/services/notification_text.dart';
 
 void main() {
@@ -14,6 +15,22 @@ void main() {
     course: 'الذكاء الاصطناعي',
     due: due,
   );
+
+  test('names in the other language keep their brackets in place', () {
+    const name = 'Quiz 2 (Ch. 1)';
+    expect(ownText(name, arabic: false), name);
+    expect(ownText(name, arabic: true), '\u2066$name\u2069');
+    expect(ownText('مراجعة (الفصل 3)', arabic: true), 'مراجعة (الفصل 3)');
+    expect(
+      ownText('مراجعة (الفصل 3)', arabic: false),
+      '\u2067مراجعة (الفصل 3)\u2069',
+    );
+    final quiz = Deadline(uid: 'q', title: name, course: '', due: due);
+    expect(
+      NotificationText.dueSoon(quiz, arabic: true),
+      'اقترب موعد: \u2066$name\u2069',
+    );
+  });
 
   test('Arabic reminders translate fixed copy and keep user task names', () {
     expect(
@@ -40,29 +57,32 @@ void main() {
     expect(body, isNot(contains('remaining')));
   });
 
-  test('English reminders remain English while Moodle names are unchanged', () {
-    expect(
-      NotificationText.dueSoon(task, arabic: false),
-      'Due soon: تجربة الإشعارات',
-    );
-    expect(
-      NotificationText.remainingMinutes(5, arabic: false),
-      '5 minutes remaining',
-    );
-    expect(
-      NotificationText.remainingHours(1, arabic: false),
-      '1 hour remaining',
-    );
-    expect(
-      NotificationText.testTitle(arabic: false),
-      'Masari notifications are ready',
-    );
-    expect(
-      NotificationText.testBody(arabic: false),
-      isNot(contains('Moodle Reminder')),
-    );
-    final english = formatDue(due);
-    final arabic = formatDue(due, arabic: true);
-    expect(english, isNot(arabic));
-  });
+  test(
+    'English reminders remain English and keep the letters of Moodle names',
+    () {
+      expect(
+        NotificationText.dueSoon(task, arabic: false),
+        'Due soon: \u2067تجربة الإشعارات\u2069',
+      );
+      expect(
+        NotificationText.remainingMinutes(5, arabic: false),
+        '5 minutes remaining',
+      );
+      expect(
+        NotificationText.remainingHours(1, arabic: false),
+        '1 hour remaining',
+      );
+      expect(
+        NotificationText.testTitle(arabic: false),
+        'Masari notifications are ready',
+      );
+      expect(
+        NotificationText.testBody(arabic: false),
+        isNot(contains('Moodle Reminder')),
+      );
+      final english = formatDue(due);
+      final arabic = formatDue(due, arabic: true);
+      expect(english, isNot(arabic));
+    },
+  );
 }

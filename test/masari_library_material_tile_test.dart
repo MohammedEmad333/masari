@@ -64,9 +64,13 @@ void main() {
           ),
         ),
       );
-      expect(find.text('Course website'), findsOneWidget);
+      // The Arabic page isolates an English name so its punctuation stays put.
+      final title = find.text(
+        arabic ? '\u2066Course website\u2069' : 'Course website',
+      );
+      expect(title, findsOneWidget);
       expect(find.text(arabic ? 'رابط' : 'Link'), findsOneWidget);
-      await tester.tap(find.text('Course website'));
+      await tester.tap(title);
       expect(opened, 1);
       await tester.tap(
         find.byTooltip(arabic ? 'حذف المادة' : 'Delete material'),

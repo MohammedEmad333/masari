@@ -70,3 +70,19 @@ TextDirection textDirectionOf(String text, TextDirection fallback) {
   // Arabic answers often quote English terms, so a minority still counts.
   return arabic / words.length >= .4 ? TextDirection.rtl : TextDirection.ltr;
 }
+
+/// Prepares text the student or Moodle wrote for display in the app language.
+/// A line in the other language keeps its brackets and punctuation in place
+/// while staying aligned with the page. Use for display only, never to save,
+/// compare or search.
+String ownText(String text, {required bool arabic}) {
+  final page = arabic ? TextDirection.rtl : TextDirection.ltr;
+  return text
+      .split('\n')
+      .map((line) {
+        final own = textDirectionOf(line, page);
+        if (own == page) return line;
+        return '${own == TextDirection.ltr ? '\u2066' : '\u2067'}$line\u2069';
+      })
+      .join('\n');
+}

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../services/localized_text.dart';
 import '../services/local_course_library.dart';
 
 /// Presentation-only row. Existing open and delete operations remain owned
@@ -41,7 +42,11 @@ class MasariLibraryMaterialTile extends StatelessWidget {
               : Icons.insert_drive_file_outlined,
         ),
       ),
-      title: Text(material.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+      title: Text(
+        ownText(material.title, arabic: arabic),
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      ),
       subtitle: Text(typeLabel),
       onTap: missing ? null : onOpen,
       trailing: IconButton(

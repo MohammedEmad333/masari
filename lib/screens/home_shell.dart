@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:ui' as ui;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -766,7 +765,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                     padding: const EdgeInsets.only(top: 2),
                     child: _courseLine(
                       task.course,
-                      task.title,
+                      _own(task.title),
                       style: MasariTheme.taskTitle.copyWith(
                         color: Theme.of(context).colorScheme.onSurface,
                       ),
@@ -1125,8 +1124,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                   const SizedBox(width: 8),
                   ChoiceChip(
                     label: Text(
-                      widget.controller.calendarLabels[extras[i]] ??
-                          t('Calendar ${i + 2}', 'تقويم ${i + 2}'),
+                      _own(
+                        widget.controller.calendarLabels[extras[i]] ??
+                            t('Calendar ${i + 2}', 'تقويم ${i + 2}'),
+                      ),
                     ),
                     selected: _courseCalendarFilter == 'extra-$i',
                     onSelected: (_) =>
@@ -1252,8 +1253,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         title: Text(t('Remove calendar?', 'حذف التقويم؟')),
         content: Text(
           t(
-            '"$name" and its deadlines will be removed from this app. You can add its link again later.',
-            'سيُحذف "$name" ومواعيده من التطبيق. يمكنك إضافة رابطه مجددًا لاحقًا.',
+            '"${_own(name)}" and its deadlines will be removed from this app. You can add its link again later.',
+            'سيُحذف "${_own(name)}" ومواعيده من التطبيق. يمكنك إضافة رابطه مجددًا لاحقًا.',
           ),
         ),
         actions: [
@@ -1561,8 +1562,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 ListTile(
                   leading: const Icon(Icons.event_note_outlined),
                   title: Text(
-                    controller.calendarLabels[url] ??
-                        t('Moodle calendar', 'تقويم Moodle'),
+                    _own(
+                      controller.calendarLabels[url] ??
+                          t('Moodle calendar', 'تقويم Moodle'),
+                    ),
                   ),
                   subtitle: Text(t('Private link saved', 'رابط خاص محفوظ')),
                   trailing: Row(
@@ -1663,6 +1666,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       Flexible(
         child: Text(
           text,
+          // A shortened name then ends in "…" on its own side.
+          textDirection: textDirectionOf(text, Directionality.of(context)),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: style,
@@ -1687,7 +1692,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           margin: EdgeInsets.fromLTRB(16, 0, 16, aboveButton ? 76 : 12),
           persist: false,
           content: Text(
-            t('Completed: ${deadline.title}', 'اكتملت: ${deadline.title}'),
+            t(
+              'Completed: ${_own(deadline.title)}',
+              'اكتملت: ${_own(deadline.title)}',
+            ),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
@@ -1760,7 +1768,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             onChanged: (_) => _toggleCompleted(deadline),
           ),
           title: Text(
-            deadline.title,
+            _own(deadline.title),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: MasariTheme.taskTitle.copyWith(
@@ -1924,7 +1932,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     return '${mins}m left';
   }
 
-  String _displayCourse(String value) => value.replaceAll('_', ' — ').trim();
+  String _own(String text) => ownText(text, arabic: _ar);
+
+  String _displayCourse(String value) =>
+      _own(value.replaceAll('_', ' — ').trim());
 
   Color _urgency(Deadline deadline) {
     final hours = deadline.hoursRemaining;
@@ -1947,7 +1958,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final isManual = widget.controller.manualDeadlines.any(
       (task) => task.stableKey == deadline.stableKey,
     );
-    final link = MoodleTaskLink.resolve(deadline);
+    final direct = MoodleTaskLink.resolve(
+      deadline,
+      others: widget.controller.allDeadlines,
+    );
+    final link = direct ?? MoodleTaskLink.calendarDay(deadline);
     final priority = _priorityText(deadline);
     await showModalBottomSheet<void>(
       context: context,
@@ -1968,7 +1983,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          deadline.title,
+                          _own(deadline.title),
                           style: Theme.of(context).textTheme.titleLarge
                               ?.copyWith(fontWeight: FontWeight.w800),
                         ),
@@ -1983,13 +1998,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                           const SizedBox(height: 4),
                           _priorityLabel(deadline, priority),
                         ],
-                        if (deadline.description.isNotEmpty) ...[
-                          const SizedBox(height: 12),
-                          Text(deadline.description),
-                        ],
                         if (link != null) ...[
                           const SizedBox(height: 12),
-                          OutlinedButton.icon(
+                          FilledButton.tonalIcon(
                             onPressed: () async {
                               final opened = await launchUrl(
                                 link,
@@ -2029,11 +2040,18 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                             icon: const Icon(Icons.copy_rounded),
                             label: Text(t('Copy link', 'نسخ الرابط')),
                           ),
-                          const SizedBox(height: 10),
-                          Directionality(
-                            textDirection: ui.TextDirection.ltr,
-                            child: SelectableText('$link'),
-                          ),
+                          if (direct == null)
+                            Text(
+                              t(
+                                'Opens the due date in your Moodle calendar. Tap the task there to reach its page.',
+                                'يفتح يوم التسليم في تقويم Moodle، ومنه تنتقل إلى صفحة الواجب.',
+                              ),
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                        ],
+                        if (deadline.description.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          Text(_own(MoodleTaskLink.tidy(deadline.description))),
                         ],
                         const SizedBox(height: 12),
                         if (isManual) ...[

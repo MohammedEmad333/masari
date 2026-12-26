@@ -29,6 +29,10 @@
 - Fill the whole launcher icon shape, removing the white line under the icon on some phones.
 - Show each assistant message in its own direction, so English questions end with their question mark in the Arabic app.
 - Show dictation notices above the message box instead of over it, and close them on time.
+- Keep brackets and punctuation in place in English task and course names in the Arabic app, and in Arabic names in the English app.
+- Shorten the notice shown when a language is not ready for dictation.
+- Open every Moodle task from its details: its own page when the link is known, or its day in the Moodle calendar. The button is now above the description.
+- Show lists in Moodle descriptions as bullets.
 
 ## 2.4.5
 

@@ -27,6 +27,8 @@
 - Shorten free days in Week and tasks without steps in Task plans, and use one style for task names.
 - Move settings from More to their own page, and explain the study library while it is empty.
 - Fill the whole launcher icon shape, removing the white line under the icon on some phones.
+- Show each assistant message in its own direction, so English questions end with their question mark in the Arabic app.
+- Show dictation notices above the message box instead of over it, and close them on time.
 
 ## 2.4.5
 

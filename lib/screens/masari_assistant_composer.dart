@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../services/localized_text.dart';
 import '../services/assistant_dictation.dart';
 
 /// Drafts can be sent or continued with the mic. While listening only Cancel
@@ -68,6 +69,10 @@ class MasariAssistantComposer extends StatelessWidget {
                             alwaysIncludeSemantics: true,
                             child: TextField(
                               controller: controller,
+                              textDirection: textDirectionOf(
+                                value.text,
+                                Directionality.of(context),
+                              ),
                               minLines: 1,
                               maxLines: _maxLines,
                               maxLength: AssistantDraft.maxLength,
@@ -203,7 +208,11 @@ class _InlineDictationPreview extends StatelessWidget {
             primary: false,
             reverse: true,
             physics: const NeverScrollableScrollPhysics(),
-            child: Text(text, style: style),
+            child: Text(
+              text,
+              style: style,
+              textDirection: textDirectionOf(text, Directionality.of(context)),
+            ),
           ),
         ),
       ),

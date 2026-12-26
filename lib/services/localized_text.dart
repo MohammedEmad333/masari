@@ -1,5 +1,7 @@
+import 'dart:ui' show TextDirection;
+
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:intl/intl.dart';
+import 'package:intl/intl.dart' hide TextDirection;
 
 /// Loads date names and keeps Arabic dates on the same digits (0-9) as every
 /// other number in the app. Each isolate must call this before formatting.
@@ -52,4 +54,19 @@ enum CountNoun {
     if (count == 0 || (rest >= 3 && rest <= 10)) return '$count $_arabicFew';
     return '$count ${rest >= 11 ? _arabicMany : _arabic}';
   }
+}
+
+/// The direction a piece of text reads in, whatever language the app uses.
+/// Text without letters, such as a number, follows [fallback].
+TextDirection textDirectionOf(String text, TextDirection fallback) {
+  final words = RegExp(r'\p{L}+', unicode: true).allMatches(text);
+  if (words.isEmpty) return fallback;
+  final arabic = words
+      .where(
+        (word) =>
+            RegExp(r'\p{Script=Arabic}', unicode: true).hasMatch(word[0]!),
+      )
+      .length;
+  // Arabic answers often quote English terms, so a minority still counts.
+  return arabic / words.length >= .4 ? TextDirection.rtl : TextDirection.ltr;
 }

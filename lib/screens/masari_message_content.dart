@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../services/localized_text.dart';
+
 /// Renders the small part of Markdown that assistant answers use: headings,
 /// emphasis, bullets, code and tables. Anything else stays as written.
 class MasariMessageContent extends StatelessWidget {
@@ -19,6 +21,16 @@ class MasariMessageContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // A message keeps its own direction, so "?" ends an English question even
+    // when the app is in Arabic.
+    final direction = textDirectionOf(text, Directionality.of(context));
+    return Directionality(
+      textDirection: direction,
+      child: Builder(builder: (context) => _content(context, direction)),
+    );
+  }
+
+  Widget _content(BuildContext context, TextDirection direction) {
     final lines = text.split('\n');
     final blocks = <Widget>[];
     final plain = <String>[];
@@ -29,7 +41,7 @@ class MasariMessageContent extends StatelessWidget {
       if (value.isEmpty) return;
       blocks.add(
         SelectableText.rich(
-          TextSpan(style: style, children: _lines(value)),
+          TextSpan(style: style, children: _lines(value, direction)),
           textAlign: TextAlign.start,
         ),
       );
@@ -128,6 +140,14 @@ class MasariMessageContent extends StatelessWidget {
                         vertical: 6,
                       ),
                       child: Text.rich(
+                        textDirection: textDirectionOf(
+                          column < row.length ? row[column] : '',
+                          Directionality.of(context),
+                        ),
+                        textAlign:
+                            Directionality.of(context) == TextDirection.rtl
+                            ? TextAlign.right
+                            : TextAlign.left,
                         TextSpan(
                           children: _inline(
                             column < row.length ? row[column] : '',
@@ -146,29 +166,37 @@ class MasariMessageContent extends StatelessWidget {
     );
   }
 
-  List<InlineSpan> _lines(String value) {
+  // Unicode isolates: a line in the other language stays aligned with the rest
+  // of the message, with its punctuation in the right place.
+  static const _isolateLtr = '\u2066';
+  static const _isolateRtl = '\u2067';
+  static const _isolateEnd = '\u2069';
+
+  List<InlineSpan> _lines(String value, TextDirection direction) {
     final spans = <InlineSpan>[];
     for (final (index, line) in value.split('\n').indexed) {
       if (index > 0) spans.add(const TextSpan(text: '\n'));
       final heading = RegExp(r'^#{1,6}\s+(.+)$').firstMatch(line);
-      if (heading != null) {
-        spans.addAll(
-          _inline(
-            heading.group(1)!,
-            style.copyWith(fontWeight: FontWeight.w700),
-          ),
-        );
-      } else {
-        spans.addAll(
-          _inline(
-            line.replaceFirstMapped(
-              RegExp(r'^(\s*)[*-]\s+'),
-              (match) => '${match.group(1)}• ',
-            ),
-            style,
-          ),
+      final bullet = RegExp(r'^(\s*)[*-]\s+').firstMatch(line);
+      // The bullet stays outside, on the side where the message starts.
+      if (bullet != null) {
+        spans.add(TextSpan(text: '${bullet.group(1)}• ', style: style));
+      }
+      final own = textDirectionOf(line, direction);
+      if (own != direction) {
+        spans.add(
+          TextSpan(text: own == TextDirection.ltr ? _isolateLtr : _isolateRtl),
         );
       }
+      spans.addAll(
+        heading != null
+            ? _inline(
+                heading.group(1)!,
+                style.copyWith(fontWeight: FontWeight.w700),
+              )
+            : _inline(line.substring(bullet?.end ?? 0), style),
+      );
+      if (own != direction) spans.add(const TextSpan(text: _isolateEnd));
     }
     return spans;
   }

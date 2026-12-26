@@ -219,6 +219,31 @@ void main() {
     expect(find.byType(MasariAssistantPrivacyNotice), findsNothing);
   });
 
+  testWidgets('a dictation notice leaves the message box free and closes', (
+    tester,
+  ) async {
+    _bridge(
+      (call) async => {
+        'status': 'installed_alternative',
+        'requestedLanguage': 'English',
+        'alternativeTag': 'fr-FR',
+        'alternativeLanguage': 'French (France)',
+      },
+    );
+    await _show(tester);
+    await tester.tap(_mic);
+    await tester.pumpAndSettle();
+    final notice = find.textContaining('English is not ready');
+    expect(
+      tester.getBottomLeft(notice).dy,
+      lessThan(tester.getTopLeft(_field).dy),
+    );
+    expect(_mic.hitTestable(), findsOneWidget);
+    await tester.pump(const Duration(seconds: 13));
+    await tester.pumpAndSettle();
+    expect(notice, findsNothing);
+  });
+
   testWidgets('a stale language alternative cannot start the microphone', (
     tester,
   ) async {

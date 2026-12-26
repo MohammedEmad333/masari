@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../services/localized_text.dart';
 import '../services/ai_assistant_client.dart';
 import '../services/assistant_dictation.dart';
 import '../services/oracle_ai_session_store.dart';
@@ -44,6 +45,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
   final _client = AiAssistantClient();
   late final OracleAccountClient _privacyAccount;
   final _chatScrollController = ScrollController();
+  final _chatMessenger = GlobalKey<ScaffoldMessengerState>();
   late final AssistantConversationRepository _conversations;
   String? _activeConversationId;
   List<AssistantConversation> _conversationList = [];
@@ -490,6 +492,13 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
                         leading: const Icon(Icons.chat_outlined),
                         title: Text(
                           item.title,
+                          textDirection: textDirectionOf(
+                            item.title,
+                            Directionality.of(context),
+                          ),
+                          textAlign: widget.arabic
+                              ? TextAlign.right
+                              : TextAlign.left,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -670,6 +679,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
     final arabic = widget.arabic;
     var previewRevision = 0;
     _dictationDraft = draft;
+    _chatMessenger.currentState?.hideCurrentSnackBar();
     setState(() => _dictating = true);
     bool canApply() =>
         mounted &&
@@ -803,15 +813,15 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
         ),
         'language_unavailable' => t(
           'The local language model is not ready for $language. $settingsTip',
-          'نموذج اللغة المحلي غير جاهز للغة $language. $settingsTip',
+          'النموذج المحلي غير جاهز للغة $language. $settingsTip',
         ),
         'language_unsupported' => t(
           'The on-device speech service does not support $language. $settingsTip',
-          'خدمة الإملاء على الجهاز لا تدعم لغة $language. $settingsTip',
+          'خدمة الإملاء على الجهاز لا تدعم اللغة $language. $settingsTip',
         ),
         'installed_alternative' when offer => t(
           '$language is not ready for on-device dictation. You can dictate in $alternativeLanguage for this message, or type instead.',
-          'لغة $language غير جاهزة للإملاء على الجهاز. يمكنك إملاء هذه الرسالة بلغة $alternativeLanguage أو كتابتها.',
+          'اللغة $language غير جاهزة للإملاء على الجهاز. يمكنك إملاء هذه الرسالة باللغة $alternativeLanguage أو كتابتها.',
         ),
         'alternative_not_ready' => t(
           'Masari could not confirm the alternate language is still installed. Tap the microphone to check again, or type your message.',
@@ -845,11 +855,13 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
               ),
       };
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
+      _chatMessenger.currentState
+        ?..hideCurrentSnackBar()
         ..showSnackBar(
           SnackBar(
             content: Text(message),
+            behavior: SnackBarBehavior.floating,
+            persist: false,
             duration: Duration(
               seconds: offer
                   ? 12
@@ -1224,119 +1236,137 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
                 ),
               ),
             Expanded(
-              child: ListView(
-                controller: _chatScrollController,
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-                children: [
-                  if (_historyBusy)
-                    SizedBox(height: 172, child: _historyProgress()),
-                  if (!_historyBusy &&
-                      _history.isEmpty &&
-                      _historyUnavailable) ...[
-                    Text(
-                      t(
-                        'Saved chats could not be loaded.',
-                        'تعذّر تحميل الدردشات المحفوظة.',
-                      ),
-                    ),
-                    Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: TextButton(
-                        onPressed: _loading ? null : _initializeConversations,
-                        child: Text(t('Try again', 'حاول مجددًا')),
-                      ),
-                    ),
-                  ],
-                  if (!_historyBusy &&
-                      _history.isEmpty &&
-                      !_historyUnavailable) ...[
-                    Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: _chatBubble(
-                        fromUser: false,
-                        text: t(
-                          'Hello! How can I help with your studies today?',
-                          'مرحبًا! كيف يمكنني مساعدتك في دراستك اليوم؟',
+              // Messages appear above the text box instead of covering it.
+              child: ScaffoldMessenger(
+                key: _chatMessenger,
+                child: Scaffold(
+                  primary: false,
+                  resizeToAvoidBottomInset: false,
+                  body: ListView(
+                    controller: _chatScrollController,
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                    children: [
+                      if (_historyBusy)
+                        SizedBox(height: 172, child: _historyProgress()),
+                      if (!_historyBusy &&
+                          _history.isEmpty &&
+                          _historyUnavailable) ...[
+                        Text(
+                          t(
+                            'Saved chats could not be loaded.',
+                            'تعذّر تحميل الدردشات المحفوظة.',
+                          ),
                         ),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children:
-                          [
-                                (
-                                  t('Explain a topic', 'اشرح لي موضوعًا'),
-                                  t(
-                                    'Explain this topic in a simple way.',
-                                    'اشرح لي هذا الموضوع بطريقة مبسطة.',
-                                  ),
-                                ),
-                                (
-                                  t(
-                                    'Create revision questions',
-                                    'أنشئ أسئلة مراجعة',
-                                  ),
-                                  t(
-                                    'Create revision questions for me.',
-                                    'أنشئ لي أسئلة للمراجعة.',
-                                  ),
-                                ),
-                                (
-                                  t('Make a study plan', 'نظّم خطة مذاكرة'),
-                                  t(
-                                    'Help me make a study plan.',
-                                    'ساعدني في تنظيم خطة مذاكرة.',
-                                  ),
-                                ),
-                              ]
-                              .map(
-                                (suggestion) => ActionChip(
-                                  label: Text(suggestion.$1),
-                                  onPressed: _loading
-                                      ? null
-                                      : () => setState(
-                                          () => _question.text = suggestion.$2,
-                                        ),
-                                ),
-                              )
-                              .toList(),
-                    ),
-                  ],
-                  for (final item in visibleHistory) ...[
-                    _chatBubble(text: item.question, fromUser: true),
-                    if (item.answer.isNotEmpty) ...[
-                      const SizedBox(height: 12),
-                      _chatBubble(text: item.answer, fromUser: false),
-                    ],
-                    const SizedBox(height: 20),
-                  ],
-                  if (!_historyBusy && _pendingQuestion != null) ...[
-                    _chatBubble(text: _pendingQuestion!, fromUser: true),
-                    const SizedBox(height: 12),
-                  ],
-                  if (!_historyBusy && _loading) _typingIndicator(),
-                  if (!_historyBusy && _error != null) ...[
-                    const SizedBox(height: 8),
-                    _chatBubble(text: _error!, fromUser: false, isError: true),
-                    if (!_accountsEnabled &&
-                        _error == _message('sign_in_required'))
-                      TextButton.icon(
-                        icon: const Icon(Icons.phonelink_lock_outlined),
-                        onPressed: () async {
-                          await Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) =>
-                                  OracleAiPairingScreen(arabic: widget.arabic),
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: TextButton(
+                            onPressed: _loading
+                                ? null
+                                : _initializeConversations,
+                            child: Text(t('Try again', 'حاول مجددًا')),
+                          ),
+                        ),
+                      ],
+                      if (!_historyBusy &&
+                          _history.isEmpty &&
+                          !_historyUnavailable) ...[
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: _chatBubble(
+                            fromUser: false,
+                            text: t(
+                              'Hello! How can I help with your studies today?',
+                              'مرحبًا! كيف يمكنني مساعدتك في دراستك اليوم؟',
                             ),
-                          );
-                          await _refreshConnection();
-                        },
-                        label: Text(t('Pair AI device', 'ربط جهاز المساعد')),
-                      ),
-                  ],
-                ],
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children:
+                              [
+                                    (
+                                      t('Explain a topic', 'اشرح لي موضوعًا'),
+                                      t(
+                                        'Explain this topic in a simple way.',
+                                        'اشرح لي هذا الموضوع بطريقة مبسطة.',
+                                      ),
+                                    ),
+                                    (
+                                      t(
+                                        'Create revision questions',
+                                        'أنشئ أسئلة مراجعة',
+                                      ),
+                                      t(
+                                        'Create revision questions for me.',
+                                        'أنشئ لي أسئلة للمراجعة.',
+                                      ),
+                                    ),
+                                    (
+                                      t('Make a study plan', 'نظّم خطة مذاكرة'),
+                                      t(
+                                        'Help me make a study plan.',
+                                        'ساعدني في تنظيم خطة مذاكرة.',
+                                      ),
+                                    ),
+                                  ]
+                                  .map(
+                                    (suggestion) => ActionChip(
+                                      label: Text(suggestion.$1),
+                                      onPressed: _loading
+                                          ? null
+                                          : () => setState(
+                                              () => _question.text =
+                                                  suggestion.$2,
+                                            ),
+                                    ),
+                                  )
+                                  .toList(),
+                        ),
+                      ],
+                      for (final item in visibleHistory) ...[
+                        _chatBubble(text: item.question, fromUser: true),
+                        if (item.answer.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          _chatBubble(text: item.answer, fromUser: false),
+                        ],
+                        const SizedBox(height: 20),
+                      ],
+                      if (!_historyBusy && _pendingQuestion != null) ...[
+                        _chatBubble(text: _pendingQuestion!, fromUser: true),
+                        const SizedBox(height: 12),
+                      ],
+                      if (!_historyBusy && _loading) _typingIndicator(),
+                      if (!_historyBusy && _error != null) ...[
+                        const SizedBox(height: 8),
+                        _chatBubble(
+                          text: _error!,
+                          fromUser: false,
+                          isError: true,
+                        ),
+                        if (!_accountsEnabled &&
+                            _error == _message('sign_in_required'))
+                          TextButton.icon(
+                            icon: const Icon(Icons.phonelink_lock_outlined),
+                            onPressed: () async {
+                              await Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => OracleAiPairingScreen(
+                                    arabic: widget.arabic,
+                                  ),
+                                ),
+                              );
+                              await _refreshConnection();
+                            },
+                            label: Text(
+                              t('Pair AI device', 'ربط جهاز المساعد'),
+                            ),
+                          ),
+                      ],
+                    ],
+                  ),
+                ),
               ),
             ),
             MasariAssistantComposer(

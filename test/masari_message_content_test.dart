@@ -3,6 +3,41 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:moodle_reminder/screens/masari_chat_message_bubble.dart';
 
 void main() {
+  testWidgets('messages keep their own direction in the Arabic app', (
+    tester,
+  ) async {
+    Future<(TextDirection, String)> read(String text) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: MasariChatMessageBubble(
+              text: text,
+              fromUser: true,
+              arabic: true,
+            ),
+          ),
+        ),
+      );
+      final finder = find.byType(SelectableText);
+      return (
+        Directionality.of(tester.element(finder)),
+        tester.widget<SelectableText>(finder).textSpan!.toPlainText(),
+      );
+    }
+
+    expect(await read('what was my last message?'), (
+      TextDirection.ltr,
+      'what was my last message?',
+    ));
+    expect((await read('ما هو قانون Newton الثاني؟')).$1, TextDirection.rtl);
+    expect((await read('12')).$1, TextDirection.rtl);
+    // An English line inside an Arabic answer is isolated, not realigned.
+    expect(await read('هذه أسئلة للمراجعة قبل الاختبار:\n- What is force?'), (
+      TextDirection.rtl,
+      'هذه أسئلة للمراجعة قبل الاختبار:\n• \u2066What is force?\u2069',
+    ));
+  });
+
   Future<String> show(WidgetTester tester, String text) async {
     await tester.pumpWidget(
       MaterialApp(

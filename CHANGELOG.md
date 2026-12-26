@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep Add task fixed at the bottom of the Tasks tab.
+- Show your Google name, email and photo on the Masari account page. They stay on the device; if you are already signed in, sign out and in once to show them.
 - Hide task links that carry a token or password, and find the Moodle page in the task description when the calendar gives no link.
 - Fix assignment links from Moodle Web Services when Moodle runs in a subdirectory, and show no link when Moodle omits the page ID.
 

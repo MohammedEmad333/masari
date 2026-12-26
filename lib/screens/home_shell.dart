@@ -744,7 +744,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           ..sort((a, b) => b.due.compareTo(a.due));
     final upcoming = deadlines.where((d) => !d.isPast).toList();
     upcoming.sort((a, b) => a.due.compareTo(b.due));
-    return ListView(
+    final list = ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
         _section(t('My tasks today', 'مهامي اليوم'), '${today.length}'),
@@ -857,8 +857,15 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           const SizedBox(height: 8),
           ...completed.take(5).map(_deadlineCard),
         ],
-        const SizedBox(height: 24),
-        _addTaskButton(),
+      ],
+    );
+    return Column(
+      children: [
+        Expanded(child: list),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          child: _addTaskButton(),
+        ),
       ],
     );
   }

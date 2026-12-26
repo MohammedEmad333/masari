@@ -33,6 +33,11 @@ clears local authentication immediately and retries server revocation when
 the app is foregrounded with connectivity. Deleting an account invalidates
 every family belonging to it.
 
+The account page shows the name, email and photo address read from the Google
+ID token at sign-in. They are kept in that same device record, are not synced,
+stored by the Accounts API or used for authentication, and are removed on
+sign-out or account deletion. Opening the page loads the photo from Google.
+
 The AI proxy validates the same opaque access tokens through PostgreSQL. AI
 request quotas remain durable PostgreSQL records. See
 [ADR 0003](adr/0003-rotating-oracle-refresh-sessions.md).

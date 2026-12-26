@@ -101,6 +101,15 @@ class OracleAccountClient {
     }
   }
 
+  /// Google details saved at sign-in. Never triggers Google or network work.
+  Future<GoogleProfile?> storedGoogleProfile() async {
+    try {
+      return (await _sessions.read()).googleProfile;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<bool> hasStoredSession() async {
     try {
       final session = (await _sessions.read()).session;
@@ -133,6 +142,7 @@ class OracleAccountClient {
           deviceKey: key,
           session: state.session,
           logouts: state.logouts,
+          googleProfile: state.googleProfile,
         ),
       );
       return key;
@@ -161,7 +171,12 @@ class OracleAccountClient {
     }
     await _sessions.update(() async {
       final state = await _sessions.read();
-      await _sessions.write(state.withSession(session));
+      await _sessions.write(
+        state.withSession(
+          session,
+          googleProfile: GoogleProfile.fromIdToken(idToken),
+        ),
+      );
       await _sessions.removeLegacy();
     });
   }
@@ -570,6 +585,7 @@ class OracleAccountClient {
           logouts: current.logouts
               .where((item) => !completed.contains(item.token))
               .toList(),
+          googleProfile: current.googleProfile,
         ),
       );
     });

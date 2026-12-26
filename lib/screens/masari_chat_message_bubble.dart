@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'masari_message_content.dart';
+
 /// A restrained, selectable message bubble for the study assistant chat.
 class MasariChatMessageBubble extends StatelessWidget {
   const MasariChatMessageBubble({
@@ -83,13 +85,7 @@ class MasariChatMessageBubble extends StatelessWidget {
                 ),
                 child: Directionality(
                   textDirection: arabic ? TextDirection.rtl : TextDirection.ltr,
-                  child: SelectableText.rich(
-                    TextSpan(
-                      style: baseStyle,
-                      children: _formatMessage(text, baseStyle),
-                    ),
-                    textAlign: TextAlign.start,
-                  ),
+                  child: MasariMessageContent(text: text, style: baseStyle),
                 ),
               ),
             ),
@@ -97,34 +93,5 @@ class MasariChatMessageBubble extends StatelessWidget {
         ],
       ),
     );
-  }
-
-  List<TextSpan> _formatMessage(String value, TextStyle baseStyle) {
-    final spans = <TextSpan>[];
-    final pattern = RegExp(
-      r'\*\*(.+?)\*\*|\*([^*\n]+)\*|^#{1,3}\s+(.+)$',
-      multiLine: true,
-    );
-    var cursor = 0;
-    for (final match in pattern.allMatches(value)) {
-      if (match.start > cursor) {
-        spans.add(TextSpan(text: value.substring(cursor, match.start)));
-      }
-      final heading = match.group(3);
-      spans.add(
-        TextSpan(
-          text: heading ?? match.group(1) ?? match.group(2) ?? '',
-          style: baseStyle.copyWith(
-            fontWeight: FontWeight.w700,
-            fontStyle: match.group(2) != null ? FontStyle.italic : null,
-          ),
-        ),
-      );
-      cursor = match.end;
-    }
-    if (cursor < value.length) {
-      spans.add(TextSpan(text: value.substring(cursor)));
-    }
-    return spans;
   }
 }

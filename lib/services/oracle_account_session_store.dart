@@ -80,6 +80,55 @@ class OracleAccountSession extends OracleAiSession {
 DateTime? _parseTime(Object? value) =>
     value is String ? DateTime.tryParse(value)?.toUtc() : null;
 
+/// Google's name, email and photo from the last explicit sign-in. For display
+/// only: kept on this device, never used for authentication or synced.
+class GoogleProfile {
+  const GoogleProfile({this.name, this.email, this.photoUrl});
+
+  /// Reads the claims without verifying them; the server verifies the token.
+  factory GoogleProfile.fromIdToken(String token) {
+    try {
+      final payload = base64Url.normalize(token.split('.')[1]);
+      final claims = jsonDecode(utf8.decode(base64Url.decode(payload)));
+      return GoogleProfile.fromJson({
+        'name': claims['name'],
+        'email': claims['email'],
+        'photoUrl': claims['picture'],
+      });
+    } catch (_) {
+      return const GoogleProfile();
+    }
+  }
+
+  factory GoogleProfile.fromJson(Map<String, dynamic> json) {
+    String? text(String key) {
+      final value = json[key];
+      return value is String && value.trim().isNotEmpty ? value.trim() : null;
+    }
+
+    final photo = Uri.tryParse(text('photoUrl') ?? '');
+    final trusted =
+        photo != null &&
+        photo.scheme == 'https' &&
+        photo.host.endsWith('.googleusercontent.com');
+    return GoogleProfile(
+      name: text('name'),
+      email: text('email'),
+      photoUrl: trusted ? photo.toString() : null,
+    );
+  }
+
+  final String? name;
+  final String? email;
+  final String? photoUrl;
+
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'email': email,
+    'photoUrl': photoUrl,
+  };
+}
+
 /// Revocation work retained in secure storage after local sign-out. A spent
 /// refresh token can identify its old family for revocation only.
 typedef OracleLogout = ({String token, DateTime expiresAt});
@@ -90,10 +139,12 @@ class OracleAccountState {
     this.session,
     this.retryKey,
     this.logouts = const [],
+    this.googleProfile,
   });
 
   factory OracleAccountState.fromJson(Map<String, dynamic> json) {
     final session = json['session'] as Map<String, dynamic>?;
+    final profile = json['googleProfile'];
     return OracleAccountState(
       deviceKey: json['deviceKey'] as String?,
       session: session == null ? null : OracleAccountSession.fromJson(session),
@@ -105,6 +156,9 @@ class OracleAccountState {
             expiresAt: DateTime.parse(item['expiresAt'] as String),
           ),
       ],
+      googleProfile: profile is Map<String, dynamic>
+          ? GoogleProfile.fromJson(profile)
+          : null,
     );
   }
 
@@ -112,15 +166,18 @@ class OracleAccountState {
   final OracleAccountSession? session;
   final String? retryKey;
   final List<OracleLogout> logouts;
+  final GoogleProfile? googleProfile;
 
   OracleAccountState withSession(
     OracleAccountSession? session, {
     String? retryKey,
+    GoogleProfile? googleProfile,
   }) => OracleAccountState(
     deviceKey: deviceKey,
     session: session,
     retryKey: retryKey,
     logouts: logouts,
+    googleProfile: session == null ? null : googleProfile ?? this.googleProfile,
   );
 
   Map<String, dynamic> toJson() => {
@@ -131,6 +188,7 @@ class OracleAccountState {
       for (final item in logouts)
         {'token': item.token, 'expiresAt': item.expiresAt.toIso8601String()},
     ],
+    'googleProfile': googleProfile?.toJson(),
   };
 }
 

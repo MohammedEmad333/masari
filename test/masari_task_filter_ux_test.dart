@@ -78,7 +78,7 @@ void main() {
         );
 
         expect(
-          find.text(arabic ? '2 نتائج مطابقة' : '2 matching tasks'),
+          find.text(arabic ? 'المهام المطابقة: 2' : '2 matching tasks'),
           findsOneWidget,
         );
         await tester.tap(find.text(arabic ? 'مسح التصفية' : 'Clear filters'));

@@ -1,9 +1,10 @@
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter/services.dart';
-import 'package:intl/date_symbol_data_local.dart';
 
 import '../models/deadline.dart';
+import 'localized_text.dart';
 import 'notification_text.dart';
+import 'pomodoro_state.dart';
 import 'reminder_policy.dart';
 import 'reminder_schedule_time.dart';
 
@@ -72,23 +73,10 @@ class NotificationService {
     Map<String, List<int>> taskReminderOffsets = const {},
     bool arabic = false,
   }) async {
-    await initializeDateFormatting('ar');
+    await prepareDateFormatting();
     await init(requestPermissions: false);
 
-    final android = _plugin
-        .resolvePlatformSpecificImplementation<
-          AndroidFlutterLocalNotificationsPlugin
-        >();
-    var canScheduleExact = false;
-    try {
-      canScheduleExact =
-          await android?.canScheduleExactNotifications() ?? false;
-    } catch (_) {
-      // OEM-specific failures must not block inexact reminder scheduling.
-    }
-    final scheduleMode = canScheduleExact
-        ? AndroidScheduleMode.exactAllowWhileIdle
-        : AndroidScheduleMode.inexactAllowWhileIdle;
+    final scheduleMode = await _scheduleMode();
 
     final now = DateTime.now();
     final pending = <_ScheduledReminder>[];
@@ -175,6 +163,70 @@ class NotificationService {
         scheduleMode: scheduleMode,
       );
     }
+
+    // cancelAll above also dropped the end of a running focus session.
+    try {
+      final timer = await PomodoroState.load();
+      if (timer?.endsAt?.isAfter(DateTime.now()) ?? false) {
+        await schedulePomodoro(timer!, requestPermissions: false);
+      }
+    } catch (_) {
+      // The timer must never make deadline reminders look broken.
+    }
+  }
+
+  static const _pomodoroId = 2147483001;
+
+  static Future<void> schedulePomodoro(
+    PomodoroState state, {
+    bool requestPermissions = true,
+  }) async {
+    final end = state.endsAt;
+    if (end == null) return;
+    await init(requestPermissions: requestPermissions);
+    if (!end.isAfter(DateTime.now())) return;
+    await _scheduleOne(
+      id: _pomodoroId,
+      title: NotificationText.pomodoroTitle(state),
+      body: NotificationText.pomodoroBody(state),
+      when: end,
+      payload: 'pomodoro',
+      scheduleMode: await _scheduleMode(),
+    );
+  }
+
+  static Future<void> cancelPomodoro() async {
+    await init(requestPermissions: false);
+    await _plugin.cancel(id: _pomodoroId);
+  }
+
+  /// Android may delay an inexact alarm by minutes. While the app is running,
+  /// replace one that has not fired yet with an immediate alert.
+  static Future<void> finishPomodoro(PomodoroState state) async {
+    await init(requestPermissions: false);
+    final pending = await _plugin.pendingNotificationRequests();
+    if (!pending.any((request) => request.id == _pomodoroId)) return;
+    await _plugin.cancel(id: _pomodoroId);
+    await _plugin.show(
+      id: _pomodoroId,
+      title: NotificationText.pomodoroTitle(state),
+      body: NotificationText.pomodoroBody(state),
+      notificationDetails: _details(),
+    );
+  }
+
+  static Future<AndroidScheduleMode> _scheduleMode() async {
+    try {
+      final exact = await _plugin
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >()
+          ?.canScheduleExactNotifications();
+      if (exact ?? false) return AndroidScheduleMode.exactAllowWhileIdle;
+    } catch (_) {
+      // OEM-specific failures must not block inexact reminder scheduling.
+    }
+    return AndroidScheduleMode.inexactAllowWhileIdle;
   }
 
   static Future<void> _scheduleOne({
@@ -214,7 +266,7 @@ class NotificationService {
   }
 
   static Future<void> showTest({bool arabic = false}) async {
-    await initializeDateFormatting('ar');
+    await prepareDateFormatting();
     await init(requestPermissions: true);
     if (await notificationsEnabled() == false) {
       throw StateError('Android notifications are disabled');

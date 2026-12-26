@@ -4,10 +4,18 @@ import 'masari_theme.dart';
 
 /// Reusable, direction-aware UI primitives for the Masari 2.3 redesign.
 class MasariSectionHeader extends StatelessWidget {
-  const MasariSectionHeader({super.key, required this.title, this.count});
+  const MasariSectionHeader({
+    super.key,
+    required this.title,
+    this.count,
+    this.alert = false,
+  });
 
   final String title;
   final String? count;
+
+  /// Red is reserved for counts that need attention.
+  final bool alert;
 
   @override
   Widget build(BuildContext context) {
@@ -21,8 +29,30 @@ class MasariSectionHeader extends StatelessWidget {
             ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
           ),
         ),
-        if (count != null) Badge(label: Text(count!)),
+        MasariCountBadge(count: count, alert: alert),
       ],
+    );
+  }
+}
+
+/// Hidden when there is nothing to count.
+class MasariCountBadge extends StatelessWidget {
+  const MasariCountBadge({super.key, required this.count, this.alert = false});
+
+  final String? count;
+  final bool alert;
+
+  @override
+  Widget build(BuildContext context) {
+    final value = count;
+    if (value == null || value.isEmpty || value == '0') {
+      return const SizedBox.shrink();
+    }
+    final scheme = Theme.of(context).colorScheme;
+    return Badge(
+      backgroundColor: alert ? scheme.error : scheme.secondaryContainer,
+      textColor: alert ? scheme.onError : scheme.onSecondaryContainer,
+      label: Text(value),
     );
   }
 }

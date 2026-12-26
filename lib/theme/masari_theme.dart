@@ -11,6 +11,16 @@ abstract final class MasariColors {
   static const canvasDark = Color(0xFF0C1628);
   static const surfaceDark = Color(0xFF172B45);
   static const primaryDark = Color(0xFF8DBBFF);
+
+  // Deadline text colours, readable on the card surface of each theme.
+  static const dueTodayLight = Color(0xFFB3261E);
+  static const dueTodayDark = Color(0xFFFFB4AB);
+  static const dueSoonLight = Color(0xFF9A4B00);
+  static const dueSoonDark = Color(0xFFFFB77C);
+  static const dueThisWeekLight = Color(0xFF755B00);
+  static const dueThisWeekDark = Color(0xFFF1D06B);
+  static const doneLight = Color(0xFF2E7D32);
+  static const doneDark = Color(0xFF8BD58E);
 }
 
 abstract final class MasariSpacing {
@@ -29,6 +39,9 @@ abstract final class MasariRadii {
 }
 
 abstract final class MasariTheme {
+  /// Task names look the same on every page.
+  static const taskTitle = TextStyle(fontWeight: FontWeight.w700);
+
   static ThemeData get light => _build(Brightness.light);
   static ThemeData get dark => _build(Brightness.dark);
 
@@ -46,6 +59,19 @@ abstract final class MasariTheme {
           onPrimary: dark ? MasariColors.canvasDark : Colors.white,
           surface: surface,
           onSurface: dark ? Colors.white : MasariColors.navy,
+          // The generated greys are neutral; these follow the brand's navy.
+          surfaceContainerLowest: Color(dark ? 0xFF0A1322 : 0xFFFFFFFF),
+          surfaceContainerLow: Color(dark ? 0xFF132339 : 0xFFF7F9FD),
+          surfaceContainer: Color(dark ? 0xFF182C47 : 0xFFEEF3FA),
+          surfaceContainerHigh: Color(dark ? 0xFF1D3350 : 0xFFE9EFF8),
+          surfaceContainerHighest: Color(dark ? 0xFF253E5E : 0xFFE1E9F4),
+          onSurfaceVariant: Color(dark ? 0xFFB9C7DA : 0xFF44546A),
+          outline: Color(dark ? 0xFF8496AE : 0xFF6A7A8F),
+          outlineVariant: Color(dark ? 0xFF34496A : 0xFFC5D0DE),
+          secondaryContainer: Color(dark ? 0xFF2C4566 : 0xFFD8E4F8),
+          onSecondaryContainer: Color(dark ? 0xFFD8E6FA : 0xFF1C3557),
+          inverseSurface: dark ? const Color(0xFFE1E9F4) : MasariColors.navy,
+          onInverseSurface: dark ? MasariColors.navy : Colors.white,
         );
 
     return ThemeData(

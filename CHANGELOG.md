@@ -1,9 +1,38 @@
 # Changelog
 
-## Unreleased
+## 2.4.6
 
+- Scroll long task and course details, with Mark completed always visible, and show every task through Show all.
+- Show task priority on cards and details, and keep past and completed deadlines on their calendar day.
+- Separate upcoming from overdue tasks in Courses, and add the date to the last sync when it was not today.
+- Add long study library links in one dialog that explains an invalid address, and fix the course QR dialog.
+- Add a back button to the Study Assistant and pull-to-sync to Tasks.
+- Correct Arabic arrows, plurals and mixed digits; space out cards and keep red badges for overdue tasks.
+- List each task once in Tasks, count the same overdue tasks on Home, and open the matching tasks from Home insights.
+- Show dates in Week, open a day by tapping it, and start Week and Calendar on the same day.
+- Keep the Pomodoro timer running after it is closed and notify when time is up.
+- Move completed and older tasks into their own section in Task plans, and confirm before deleting steps or calendars.
+- Display tables and code in assistant answers, and keep the stars in expressions such as 2*3*4.
+- Explain study library errors by action, and keep copied files when a deletion could not be saved.
+- Add sign-in to Cloud backup, and return to Home with the Android back button.
+- Keep Add task fixed at the bottom of the Tasks tab.
+- Show your Google name, email and photo on the Masari account page. They stay on the device; if you are already signed in, sign out and in once to show them.
 - Hide task links that carry a token or password, and find the Moodle page in the task description when the calendar gives no link.
 - Fix assignment links from Moodle Web Services when Moodle runs in a subdirectory, and show no link when Moodle omits the page ID.
+- Complete a task from its card with one tap and an Undo option.
+- Give each course one colour across task cards, Courses, Calendar and Week.
+- Show the next three tasks on Home in place of links that repeated the tabs.
+- Match dialogs, sheets and chat bubbles to the app's blue tones in both themes.
+- Open task search from the top bar and filter by course with one row of chips.
+- Shorten free days in Week and tasks without steps in Task plans, and use one style for task names.
+- Move settings from More to their own page, and explain the study library while it is empty.
+- Fill the whole launcher icon shape, removing the white line under the icon on some phones.
+- Show each assistant message in its own direction, so English questions end with their question mark in the Arabic app.
+- Show dictation notices above the message box instead of over it, and close them on time.
+- Keep brackets and punctuation in place in English task and course names in the Arabic app, and in Arabic names in the English app.
+- Shorten the notice shown when a language is not ready for dictation.
+- Open every Moodle task from its details: its own page when the link is known, or its day in the Moodle calendar. The button is now above the description.
+- Show lists in Moodle descriptions as bullets.
 
 ## 2.4.5
 

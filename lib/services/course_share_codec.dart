@@ -95,11 +95,14 @@ class CourseShareCodec {
     int number,
   ) {
     if (number > maxMaterials) throw const FormatException('Too many links');
-    return library.createLink(_text(value['title']), _text(value['url']));
+    return library.createLink(
+      _text(value['title']),
+      _text(value['url'], max: 4096),
+    );
   }
 
-  static String _text(Object? value) {
-    if (value is! String || value.trim().isEmpty || value.length > 250) {
+  static String _text(Object? value, {int max = 250}) {
+    if (value is! String || value.trim().isEmpty || value.length > max) {
       throw const FormatException('Invalid name or link');
     }
     return value.trim();

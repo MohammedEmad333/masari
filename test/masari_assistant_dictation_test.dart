@@ -100,7 +100,7 @@ void main() {
     'recognizer_start_failed': 'did not start listening',
     'recognizer_not_ready': 'did not become ready',
     'service_disconnected': 'disconnected the on-device speech service',
-    'language_unavailable': 'local language model is not ready',
+    'language_unavailable': 'is not installed for dictation',
     'language_unsupported': 'does not support English',
     'audio_failed': 'could not capture audio',
     'busy': 'dictation is busy',
@@ -204,10 +204,12 @@ void main() {
     await tester.tap(_mic);
     await tester.pumpAndSettle();
     expect(calls.length, 1);
-    expect(find.textContaining('English is not ready'), findsOneWidget);
-    expect(find.textContaining('French (France)'), findsOneWidget);
+    expect(
+      find.textContaining('Dictation in English is not ready'),
+      findsOneWidget,
+    );
     expect(_draft(tester), isEmpty);
-    await tester.tap(find.text('Use it'));
+    await tester.tap(find.text('Use French'));
     await tester.pumpAndSettle();
     expect(calls.length, 2);
     expect(calls.last.arguments, {
@@ -217,6 +219,48 @@ void main() {
     });
     expect(_draft(tester), 'Bonjour');
     expect(find.byType(MasariAssistantPrivacyNotice), findsNothing);
+  });
+
+  testWidgets('a dictation notice leaves the message box free and closes', (
+    tester,
+  ) async {
+    _bridge(
+      (call) async => {
+        'status': 'installed_alternative',
+        'requestedLanguage': 'English',
+        'alternativeTag': 'fr-FR',
+        'alternativeLanguage': 'French (France)',
+      },
+    );
+    await _show(tester);
+    await tester.tap(_mic);
+    await tester.pumpAndSettle();
+    final notice = find.textContaining('Dictation in English is not ready');
+    expect(
+      tester.getBottomLeft(notice).dy,
+      lessThan(tester.getTopLeft(_field).dy),
+    );
+    expect(_mic.hitTestable(), findsOneWidget);
+    await tester.pump(const Duration(seconds: 13));
+    await tester.pumpAndSettle();
+    expect(notice, findsNothing);
+  });
+
+  testWidgets('the notice keeps the region between two forms of a language', (
+    tester,
+  ) async {
+    _bridge(
+      (call) async => {
+        'status': 'installed_alternative',
+        'requestedLanguage': 'English (United Kingdom)',
+        'alternativeTag': 'en-US',
+        'alternativeLanguage': 'English (United States)',
+      },
+    );
+    await _show(tester);
+    await tester.tap(_mic);
+    await tester.pumpAndSettle();
+    expect(find.text('Use English (United States)'), findsOneWidget);
   });
 
   testWidgets('a stale language alternative cannot start the microphone', (
@@ -237,7 +281,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(_field, 'Changed');
     await tester.enterText(_field, '');
-    await tester.tap(find.text('Use it'));
+    await tester.tap(find.text('Use French'));
     await tester.pumpAndSettle();
     expect(starts, 1);
     expect(_draft(tester), isEmpty);

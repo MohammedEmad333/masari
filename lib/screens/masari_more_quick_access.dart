@@ -37,9 +37,7 @@ class MasariMoreQuickAccess extends StatelessWidget {
           subtitle: Text(
             tr('Sign in and manage your account', 'تسجيل الدخول وإدارة الحساب'),
           ),
-          trailing: Icon(
-            arabic ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
-          ),
+          trailing: const Icon(Icons.chevron_right_rounded),
           onTap: onAccount,
         ),
         const Divider(height: 1),
@@ -53,9 +51,7 @@ class MasariMoreQuickAccess extends StatelessWidget {
               'حالة المزامنة التلقائية وآخر نسخة',
             ),
           ),
-          trailing: Icon(
-            arabic ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
-          ),
+          trailing: const Icon(Icons.chevron_right_rounded),
           onTap: onBackup,
         ),
         const Divider(height: 1),
@@ -69,9 +65,7 @@ class MasariMoreQuickAccess extends StatelessWidget {
               'مراجعة الخطوات وتقدم الدراسة',
             ),
           ),
-          trailing: Icon(
-            arabic ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
-          ),
+          trailing: const Icon(Icons.chevron_right_rounded),
           onTap: onTaskPlans,
         ),
         const Divider(height: 1),
@@ -82,9 +76,7 @@ class MasariMoreQuickAccess extends StatelessWidget {
           subtitle: Text(
             tr('Ask questions with your consent', 'اطرح أسئلتك بعد الموافقة'),
           ),
-          trailing: Icon(
-            arabic ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
-          ),
+          trailing: const Icon(Icons.chevron_right_rounded),
           onTap: onAssistant,
         ),
       ],

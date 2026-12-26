@@ -12,7 +12,7 @@ Brand personality: clear, encouraging, practical, private-by-default. Avoid conf
 
 ## 2. Logo & existing assets | الشعار
 
-- Preserve the current launcher icon and the in-app name. Source: `android/app/src/main/res/drawable-nodpi/masari_launcher.webp` and the existing Android resources.
+- Preserve the current launcher icon and the in-app name. Artwork: `masari_icon_clean.png`. Android shows it as an adaptive icon (`mipmap-anydpi-v26/ic_launcher.xml`), whose layer extends the blue background past the edges so launchers never fill a gap with white.
 - Do not stretch, recolor or place text over the launcher artwork. Keep generous padding around it.
 - Dark/light app surfaces must not depend on a differently signed or newly identified Android app.
 - A redesigned icon, splash screen or marketing illustration requires a separately reviewed brand proposal; this phase does **not** change them.
@@ -32,6 +32,8 @@ Brand personality: clear, encouraging, practical, private-by-default. Avoid conf
 | Primary Dark / تفاعل داكن | **#8DBBFF** | Primary controls on dark surfaces |
 
 **Semantic color rules:** use `Theme.of(context).colorScheme` for text, error, surfaces and state feedback. Never rely on teal/gold/blue alone to communicate urgency, completion or an error. Pair color with icons and descriptive copy. Verify text contrast (WCAG AA: 4.5:1 for normal text, 3:1 for large text and non-text UI boundaries).
+
+**Course colours:** use `MasariCourseColors`, which gives each course one colour everywhere. Always show the course name as well; red and orange are reserved for urgency.
 
 **Hero treatment:** restrained gradient `#0D63C8 → #102843`, white type, maximum one hero region per primary screen. Do not put long paragraphs over a gradient.
 

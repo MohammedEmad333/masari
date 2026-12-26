@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../models/deadline.dart';
 import '../models/task_step.dart';
+import '../services/localized_text.dart';
+import '../services/study_insights.dart';
 import '../services/task_plan_repository.dart';
+import '../theme/masari_theme.dart';
 
 /// Student-owned steps are local and remain independent of Moodle sync.
 class TaskPlansScreen extends StatefulWidget {
@@ -10,9 +13,11 @@ class TaskPlansScreen extends StatefulWidget {
     super.key,
     required this.deadlines,
     required this.arabic,
+    this.completedIds = const {},
   });
   final List<Deadline> deadlines;
   final bool arabic;
+  final Set<String> completedIds;
 
   @override
   State<TaskPlansScreen> createState() => _TaskPlansScreenState();
@@ -155,6 +160,24 @@ class _TaskPlansScreenState extends State<TaskPlansScreen> {
   }
 
   Future<void> _delete(Deadline deadline, TaskStep step) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(tr('Delete step?', 'حذف الخطوة؟')),
+        content: Text(ownText(step.title, arabic: widget.arabic)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: Text(tr('Cancel', 'إلغاء')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(tr('Delete', 'حذف')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
     final old = _plans[deadline.stableKey];
     if (old == null) return;
     await _save(
@@ -166,6 +189,14 @@ class _TaskPlansScreenState extends State<TaskPlansScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final now = DateTime.now();
+    bool isCurrent(Deadline task) =>
+        !widget.completedIds.contains(task.stableKey) &&
+        !StudyInsights.isHistory(task, now);
+    final current = widget.deadlines.where(isCurrent).toList()
+      ..sort((a, b) => a.due.compareTo(b.due));
+    final earlier = widget.deadlines.where((d) => !isCurrent(d)).toList()
+      ..sort((a, b) => b.due.compareTo(a.due));
     return Scaffold(
       appBar: AppBar(title: Text(tr('Task plans', 'خطط المهام'))),
       body: _loading
@@ -185,7 +216,27 @@ class _TaskPlansScreenState extends State<TaskPlansScreen> {
                   ),
                 if (widget.deadlines.isEmpty)
                   Center(child: Text(tr('No tasks yet', 'لا توجد مهام بعد'))),
-                for (final deadline in widget.deadlines) _planCard(deadline),
+                if (widget.deadlines.isNotEmpty && current.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Text(
+                      tr('No current tasks', 'لا توجد مهام حالية'),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                for (final deadline in current) _planCard(deadline),
+                if (earlier.isNotEmpty)
+                  ExpansionTile(
+                    tilePadding: const EdgeInsets.symmetric(horizontal: 4),
+                    shape: const Border(),
+                    title: Text(
+                      tr(
+                        'Completed and older tasks (${earlier.length})',
+                        'المهام المكتملة والسابقة (${earlier.length})',
+                      ),
+                    ),
+                    children: earlier.map(_planCard).toList(),
+                  ),
               ],
             ),
     );
@@ -197,15 +248,37 @@ class _TaskPlansScreenState extends State<TaskPlansScreen> {
         TaskPlan(deadlineId: deadline.stableKey, steps: const []);
     final steps = [...plan.steps]
       ..sort((a, b) => a.scheduledFor.compareTo(b.scheduledFor));
+    if (steps.isEmpty) {
+      return Card(
+        margin: const EdgeInsets.only(bottom: 8),
+        clipBehavior: Clip.antiAlias,
+        child: ListTile(
+          title: Text(
+            ownText(deadline.title, arabic: widget.arabic),
+            style: MasariTheme.taskTitle,
+          ),
+          subtitle: Text(tr('No steps yet', 'لا خطوات بعد')),
+          trailing: IconButton(
+            tooltip: tr('Add step', 'إضافة خطوة'),
+            icon: const Icon(Icons.add_rounded),
+            onPressed: () => _newStep(deadline),
+          ),
+          onTap: () => _newStep(deadline),
+        ),
+      );
+    }
     return Card(
+      margin: const EdgeInsets.only(bottom: 8),
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              deadline.title,
-              style: Theme.of(context).textTheme.titleMedium,
+              ownText(deadline.title, arabic: widget.arabic),
+              style: Theme.of(
+                context,
+              ).textTheme.bodyLarge?.merge(MasariTheme.taskTitle),
             ),
             const SizedBox(height: 8),
             LinearProgressIndicator(value: plan.progress),
@@ -216,7 +289,7 @@ class _TaskPlansScreenState extends State<TaskPlansScreen> {
             for (final step in steps)
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: Text(step.title),
+                title: Text(ownText(step.title, arabic: widget.arabic)),
                 subtitle: Text(
                   MaterialLocalizations.of(
                     context,

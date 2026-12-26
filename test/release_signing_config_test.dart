@@ -59,8 +59,8 @@ void main() {
     ).firstMatch(yaml);
 
     expect(match, isNotNull);
-    expect(match!.group(1), '2.4.5');
-    expect(int.parse(match.group(2)!), 30);
+    expect(match!.group(1), '2.4.6');
+    expect(int.parse(match.group(2)!), 31);
   });
 
   test('every official signed build uses Oracle account and AI endpoints', () {

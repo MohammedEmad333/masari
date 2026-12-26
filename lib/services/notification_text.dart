@@ -1,5 +1,7 @@
 import '../models/deadline.dart';
 import 'ics_parser.dart';
+import 'localized_text.dart';
+import 'pomodoro_state.dart';
 
 /// User-facing notification copy; source-provided task/course names are
 /// preserved exactly as entered or returned by Moodle.
@@ -13,12 +15,23 @@ class NotificationText {
       ? 'سيُذكّرك مساري بمواعيد مهامك القادمة.'
       : 'Masari can remind you before upcoming deadlines.';
 
-  static String dueSoon(Deadline deadline, {required bool arabic}) =>
-      arabic ? 'اقترب موعد: ${deadline.title}' : 'Due soon: ${deadline.title}';
+  static String pomodoroTitle(PomodoroState ended) => ended.onBreak
+      ? (ended.arabic ? 'انتهت الاستراحة' : 'Break finished')
+      : (ended.arabic ? 'انتهت جلسة التركيز' : 'Focus session finished');
+
+  static String pomodoroBody(PomodoroState ended) => ended.onBreak
+      ? (ended.arabic ? 'حان وقت العودة للتركيز.' : 'Time to focus again.')
+      : (ended.arabic
+            ? 'حان وقت استراحة 5 دقائق.'
+            : 'Time for a 5-minute break.');
+
+  static String dueSoon(Deadline deadline, {required bool arabic}) => arabic
+      ? 'اقترب موعد: ${ownText(deadline.title, arabic: arabic)}'
+      : 'Due soon: ${ownText(deadline.title, arabic: arabic)}';
 
   static String dueNow(Deadline deadline, {required bool arabic}) => arabic
-      ? 'حان موعد: ${deadline.title}'
-      : 'Deadline now: ${deadline.title}';
+      ? 'حان موعد: ${ownText(deadline.title, arabic: arabic)}'
+      : 'Deadline now: ${ownText(deadline.title, arabic: arabic)}';
 
   static String remainingHours(int hours, {required bool arabic}) {
     if (hours % 24 == 0) {
@@ -60,7 +73,9 @@ class NotificationText {
   }
 
   static String body(Deadline deadline, String prefix, {required bool arabic}) {
-    final course = deadline.course.isEmpty ? '' : '${deadline.course} • ';
+    final course = deadline.course.isEmpty
+        ? ''
+        : '${ownText(deadline.course, arabic: arabic)} • ';
     return '$prefix • $course${formatDue(deadline.due, arabic: arabic)}';
   }
 }

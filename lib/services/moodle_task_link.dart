@@ -23,7 +23,13 @@ class MoodleTaskLink {
   static final _links = RegExp(r'https?://[^\s<>"]+', caseSensitive: false);
   static final _trailing = RegExp(r"[.,;:!?)\]'،؛؟]+$");
 
-  static Uri? resolve(Deadline deadline) {
+  /// The task's own page, when any source gives it. [others] are the tasks from
+  /// every source: Moodle's calendar export has no page link, but the same task
+  /// from a connected Moodle account does.
+  static Uri? resolve(
+    Deadline deadline, {
+    Iterable<Deadline> others = const [],
+  }) {
     // The feed's own link may be any page, but not an empty activity link.
     final own = _safe(deadline.url);
     if (own != null && (!_isActivity(own) || _has(own, 'id'))) return own;
@@ -36,8 +42,56 @@ class MoodleTaskLink {
         return uri;
       }
     }
-    return null;
+
+    final title = deadline.title.trim().toLowerCase();
+    Uri? match;
+    for (final other in others) {
+      final name = other.title.trim().toLowerCase();
+      // The calendar adds words such as "is due" around the task's name.
+      if (name.isEmpty ||
+          !_containsName(title, name) ||
+          !other.due.isAtSameMomentAs(deadline.due)) {
+        continue;
+      }
+      final uri = _safe(other.url);
+      if (uri == null || !_isActivity(uri) || !_has(uri, 'id')) continue;
+      // Two courses can share a name and time; do not guess between them.
+      if (match != null && match != uri) return null;
+      match = uri;
+    }
+    return match;
   }
+
+  static bool _containsName(String title, String name) => RegExp(
+    '(?<![\\p{L}\\p{N}])${RegExp.escape(name)}(?![\\p{L}\\p{N}])',
+    unicode: true,
+  ).hasMatch(title);
+
+  // Moodle writes "<event id>@<site address>", after our own source prefix.
+  static final _eventUid = RegExp(r'(?:^|:)(\d+)@([^\s@:/?#]+\.[^\s@?#]+)$');
+
+  /// The Moodle calendar day that lists this task and links to its page.
+  static Uri? calendarDay(Deadline deadline) {
+    final match = _eventUid.firstMatch(deadline.uid);
+    if (match == null) return null;
+    final site = match.group(2)!.replaceFirst(RegExp(r'/+$'), '');
+    final time = deadline.due.millisecondsSinceEpoch ~/ 1000;
+    return _safe(
+      'https://$site/calendar/view.php?view=day&time=$time'
+      '#event_${match.group(1)}',
+    );
+  }
+
+  /// Joins list stars that Moodle leaves alone on a line with their text.
+  static String tidy(String description) => description
+      .replaceAll('\r\n', '\n')
+      .replaceAllMapped(
+        RegExp(r'^[ \t]*\*(?:[ \t]*\n\s*|[ \t]+)(?=\S)', multiLine: true),
+        (_) => '• ',
+      )
+      .replaceAll(RegExp(r'\n\s*\n(?=• )'), '\n')
+      .replaceAll(RegExp(r'\n(?:[ \t]*\n){2,}'), '\n\n')
+      .trim();
 
   static bool _isActivity(Uri uri) =>
       _activity.hasMatch(uri.path.toLowerCase());

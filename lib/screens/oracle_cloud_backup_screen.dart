@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import '../app_controller.dart';
 import '../services/oracle_automatic_sync.dart';
@@ -16,6 +17,14 @@ class OracleCloudBackupScreen extends StatelessWidget {
   final OracleAutomaticSync autoSync;
 
   String t(String en, String ar) => arabic ? ar : en;
+
+  Future<void> _openAccount(BuildContext context) => Navigator.push<void>(
+    context,
+    MaterialPageRoute(
+      builder: (_) => OracleAccountScreen(arabic: arabic, autoSync: autoSync),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
@@ -64,13 +73,7 @@ class OracleCloudBackupScreen extends StatelessWidget {
                     : t('Masari account', 'حساب مساري'),
               ),
               trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) =>
-                      OracleAccountScreen(arabic: arabic, autoSync: autoSync),
-                ),
-              ),
+              onTap: () => _openAccount(context),
             ),
             const Divider(),
             ListTile(
@@ -81,7 +84,7 @@ class OracleCloudBackupScreen extends StatelessWidget {
               ),
               title: Text(message),
               subtitle: Text(
-                '${t("Last successful sync", "آخر مزامنة ناجحة")} · ${last?.toString().split(".").first ?? "—"}',
+                '${t("Last successful sync", "آخر مزامنة ناجحة")} · ${last == null ? "—" : DateFormat(arabic ? "d MMMM y، h:mm a" : "MMM d, y, h:mm a", arabic ? "ar" : "en").format(last)}',
               ),
             ),
             if (state == CloudState.syncing) const LinearProgressIndicator(),
@@ -93,7 +96,13 @@ class OracleCloudBackupScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 24),
-            if (state != CloudState.signedOut)
+            if (state == CloudState.signedOut)
+              FilledButton.icon(
+                icon: const Icon(Icons.login_rounded),
+                onPressed: () => _openAccount(context),
+                label: Text(t('Sign in', 'تسجيل الدخول')),
+              )
+            else
               FilledButton.icon(
                 icon: const Icon(Icons.sync),
                 onPressed: state == CloudState.syncing ? null : autoSync.sync,

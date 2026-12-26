@@ -19,6 +19,10 @@
 - Show your Google name, email and photo on the Masari account page. They stay on the device; if you are already signed in, sign out and in once to show them.
 - Hide task links that carry a token or password, and find the Moodle page in the task description when the calendar gives no link.
 - Fix assignment links from Moodle Web Services when Moodle runs in a subdirectory, and show no link when Moodle omits the page ID.
+- Complete a task from its card with one tap and an Undo option.
+- Give each course one colour across task cards, Courses, Calendar and Week.
+- Show the next three tasks on Home in place of links that repeated the tabs.
+- Match dialogs, sheets and chat bubbles to the app's blue tones in both themes.
 
 ## 2.4.5
 

@@ -33,6 +33,8 @@ Brand personality: clear, encouraging, practical, private-by-default. Avoid conf
 
 **Semantic color rules:** use `Theme.of(context).colorScheme` for text, error, surfaces and state feedback. Never rely on teal/gold/blue alone to communicate urgency, completion or an error. Pair color with icons and descriptive copy. Verify text contrast (WCAG AA: 4.5:1 for normal text, 3:1 for large text and non-text UI boundaries).
 
+**Course colours:** use `MasariCourseColors`, which gives each course one colour everywhere. Always show the course name as well; red and orange are reserved for urgency.
+
 **Hero treatment:** restrained gradient `#0D63C8 → #102843`, white type, maximum one hero region per primary screen. Do not put long paragraphs over a gradient.
 
 ## 4. Typography | الخطوط

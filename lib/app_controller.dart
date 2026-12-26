@@ -420,13 +420,26 @@ class AppController extends ChangeNotifier {
 
   Future<void> toggleCompleted(Deadline deadline) async {
     final key = deadline.stableKey;
-    if (completedIds.contains(key)) {
-      completedIds.remove(key);
-    } else {
-      completedIds.add(key);
+    void flip() {
+      if (!completedIds.remove(key)) completedIds.add(key);
+      notifyListeners();
     }
-    await _repository.saveCompletedIds(completedIds);
-    await _rescheduleNotifications();
+
+    // Show the change at once; saving and rescheduling can take a moment.
+    flip();
+    try {
+      await _repository.saveCompletedIds(completedIds);
+    } catch (_) {
+      flip();
+      rethrow;
+    }
+    try {
+      await _rescheduleNotifications();
+    } catch (error) {
+      // The task itself is saved, so point to Repair reminders instead.
+      reminderSchedulingFailed = true;
+      debugPrint('Reminder scheduling failed: ${error.runtimeType}');
+    }
     await _publishWidget();
     notifyListeners();
   }
@@ -563,7 +576,17 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  Future<void> _reminderWork = Future.value();
+
+  /// One run at a time. A quick tick and undo would otherwise overlap and
+  /// could leave reminders for a task in the wrong state.
   Future<void> _rescheduleNotifications() {
+    final run = _reminderWork.then((_) => _scheduleReminders());
+    _reminderWork = run.catchError((Object _) {});
+    return run;
+  }
+
+  Future<void> _scheduleReminders() {
     if (_reminderScheduler != null) return _reminderScheduler();
     return NotificationService.scheduleAll(
       allDeadlines,

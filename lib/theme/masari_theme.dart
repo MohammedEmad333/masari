@@ -56,6 +56,19 @@ abstract final class MasariTheme {
           onPrimary: dark ? MasariColors.canvasDark : Colors.white,
           surface: surface,
           onSurface: dark ? Colors.white : MasariColors.navy,
+          // The generated greys are neutral; these follow the brand's navy.
+          surfaceContainerLowest: Color(dark ? 0xFF0A1322 : 0xFFFFFFFF),
+          surfaceContainerLow: Color(dark ? 0xFF132339 : 0xFFF7F9FD),
+          surfaceContainer: Color(dark ? 0xFF182C47 : 0xFFEEF3FA),
+          surfaceContainerHigh: Color(dark ? 0xFF1D3350 : 0xFFE9EFF8),
+          surfaceContainerHighest: Color(dark ? 0xFF253E5E : 0xFFE1E9F4),
+          onSurfaceVariant: Color(dark ? 0xFFB9C7DA : 0xFF44546A),
+          outline: Color(dark ? 0xFF8496AE : 0xFF6A7A8F),
+          outlineVariant: Color(dark ? 0xFF34496A : 0xFFC5D0DE),
+          secondaryContainer: Color(dark ? 0xFF2C4566 : 0xFFD8E4F8),
+          onSecondaryContainer: Color(dark ? 0xFFD8E6FA : 0xFF1C3557),
+          inverseSurface: dark ? const Color(0xFFE1E9F4) : MasariColors.navy,
+          onInverseSurface: dark ? MasariColors.navy : Colors.white,
         );
 
     return ThemeData(

@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../app_controller.dart';
 import '../theme/masari_components.dart';
+import '../theme/masari_course_colors.dart';
 import '../theme/masari_theme.dart';
 import '../models/deadline.dart';
 import '../navigation/masari_navigation.dart';
@@ -535,7 +536,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final active = controller.activeDeadlines;
     final upcoming = active.where((d) => !d.isPast).toList();
     upcoming.sort((a, b) => a.due.compareTo(b.due));
-    final next = upcoming.isEmpty ? null : upcoming.first;
     final conflicts = StudyInsights.conflicts(upcoming);
     final totalCount = controller.allDeadlines.length;
     final done = [...controller.completedDeadlines]
@@ -581,16 +581,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                     '${CountNoun.deadline.text(weekCount, arabic: false)} this week',
                     '${CountNoun.deadline.text(weekCount, arabic: true)} هذا الأسبوع',
                   ),
-            next: next,
-            nextDueText: next == null ? null : _formatDue(next.due),
-            nextRemainingText: next == null ? null : _remainingText(next),
             lastSyncText: controller.lastSync == null
                 ? null
                 : t(
                     'Last synced ${_syncTime(controller.lastSync!)}',
                     'آخر مزامنة ${_syncTime(controller.lastSync!)}',
                   ),
-            isArabic: _ar,
           ),
           if (controller.reminderSchedulingFailed) ...[
             const SizedBox(height: 12),
@@ -634,6 +630,33 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             ),
           ],
           const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(
+                child: MasariSectionHeader(
+                  title: t('Next tasks', 'المهام التالية'),
+                ),
+              ),
+              TextButton(
+                onPressed: () => setState(() => _index = MasariTab.tasks.index),
+                child: Text(t('All tasks', 'كل المهام')),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          if (upcoming.isEmpty) ...[
+            Text(
+              t(
+                'Nothing coming up. Add a task to plan ahead.',
+                'لا مهام قادمة. أضف مهمة لتخطط مسبقًا.',
+              ),
+            ),
+            const SizedBox(height: 12),
+            _addTaskButton(),
+            const SizedBox(height: 8),
+          ] else
+            ...upcoming.take(3).map(_deadlineCard),
+          const SizedBox(height: 8),
           MasariSectionHeader(title: t('Study insights', 'إحصائيات الدراسة')),
           const SizedBox(height: 12),
           MasariStudyOverview(
@@ -649,31 +672,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               t('Due at the same time', 'مستحقة في الوقت نفسه'),
               [for (final group in conflicts) ...group],
             ),
-          ),
-          const SizedBox(height: 12),
-          ListTile(
-            leading: const Icon(Icons.task_alt_rounded),
-            title: Text(t('My tasks', 'المهام')),
-            subtitle: Text(
-              t(
-                'View and manage all deadlines',
-                'عرض المواعيد والمهام وإدارتها',
-              ),
-            ),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () => setState(() => _index = MasariTab.tasks.index),
-          ),
-          ListTile(
-            leading: const Icon(Icons.menu_book_rounded),
-            title: Text(t('Weekly study plan', 'خطة المذاكرة الأسبوعية')),
-            subtitle: Text(
-              t('Review your weekly schedule', 'راجع جدول المذاكرة الأسبوعي'),
-            ),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () => setState(() {
-              _index = MasariTab.schedule.index;
-              _scheduleView = MasariScheduleView.week;
-            }),
           ),
         ],
       ),
@@ -722,13 +720,22 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               _selectedDate = day;
               _scheduleView = MasariScheduleView.calendar;
             }),
-            subtitle: Text(
-              tasks.isEmpty
-                  ? t('No tasks', 'لا توجد مهام')
-                  : tasks.map((task) => task.title).join(' • '),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
+            subtitle: tasks.isEmpty
+                ? Text(t('No tasks', 'لا توجد مهام'))
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (final task in tasks.take(3))
+                        _courseLine(task.course, task.title),
+                      if (tasks.length > 3)
+                        Text(
+                          t(
+                            '+${tasks.length - 3} more',
+                            '+${tasks.length - 3} أخرى',
+                          ),
+                        ),
+                    ],
+                  ),
             trailing: Text('${tasks.length}'),
           );
         }),
@@ -954,6 +961,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             child: _DeadlineCalendar(
               selectedDate: _selectedDate,
               deadlines: all,
+              courseColors: _courseColors,
               localeName: _localeName,
               onDateChanged: (value) => setState(() => _selectedDate = value),
             ),
@@ -1008,6 +1016,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       return 'primary';
     }
 
+    final colors = _courseColors;
     final selected = _courseCalendarFilter;
     final grouped = <String, List<Deadline>>{};
     for (final deadline in widget.controller.activeDeadlines) {
@@ -1099,6 +1108,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               child: Card(
                 child: ListTile(
                   leading: CircleAvatar(
+                    backgroundColor: colors.of(
+                      context,
+                      entry.value.first.course,
+                    ),
+                    foregroundColor: Theme.of(context).colorScheme.onPrimary,
                     child: Text(
                       entry.key.isEmpty
                           ? '?'
@@ -1551,6 +1565,69 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     );
   }
 
+  MasariCourseColors get _courseColors => MasariCourseColors(
+    widget.controller.allDeadlines.map((task) => task.course),
+  );
+
+  Widget _courseLine(String course, String text) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      MasariCourseDot(color: _courseColors.of(context, course)),
+      const SizedBox(width: 6),
+      Flexible(child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis)),
+    ],
+  );
+
+  Future<void> _toggleCompleted(Deadline deadline) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final completing = !widget.controller.completedIds.contains(
+      deadline.stableKey,
+    );
+    messenger.hideCurrentSnackBar();
+    if (completing) {
+      // Tasks and Schedule keep Add task at the bottom; stay above it.
+      final aboveButton =
+          _index == MasariTab.tasks.index || _index == MasariTab.schedule.index;
+      messenger.showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          margin: EdgeInsets.fromLTRB(16, 0, 16, aboveButton ? 76 : 12),
+          persist: false,
+          content: Text(
+            t('Completed: ${deadline.title}', 'اكتملت: ${deadline.title}'),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          action: SnackBarAction(
+            label: t('Undo', 'تراجع'),
+            onPressed: () {
+              if (mounted &&
+                  widget.controller.completedIds.contains(deadline.stableKey)) {
+                unawaited(_toggleCompleted(deadline));
+              }
+            },
+          ),
+        ),
+      );
+    }
+    try {
+      await widget.controller.toggleCompleted(deadline);
+    } catch (_) {
+      if (!mounted) return;
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            t(
+              'Could not save the change. Try again.',
+              'تعذّر حفظ التغيير. حاول مجددًا.',
+            ),
+          ),
+        ),
+      );
+    }
+  }
+
   Widget _deadlineCard(Deadline deadline) {
     final completed = widget.controller.completedIds.contains(
       deadline.stableKey,
@@ -1574,17 +1651,20 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       padding: const EdgeInsets.only(bottom: MasariSpacing.sm),
       child: Card(
         child: ListTile(
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 16,
-            vertical: 6,
-          ),
-          leading: Icon(
-            completed ? Icons.check_circle_rounded : Icons.schedule_rounded,
-            color: !completed
-                ? color
-                : Theme.of(context).brightness == Brightness.dark
+          contentPadding: const EdgeInsetsDirectional.fromSTEB(4, 6, 16, 6),
+          horizontalTitleGap: 4,
+          leading: Checkbox(
+            value: completed,
+            shape: const CircleBorder(),
+            side: BorderSide(color: color, width: 2),
+            activeColor: Theme.of(context).brightness == Brightness.dark
                 ? MasariColors.doneDark
                 : MasariColors.doneLight,
+            semanticLabel: t(
+              'Completed: ${deadline.title}',
+              'مكتملة: ${deadline.title}',
+            ),
+            onChanged: (_) => _toggleCompleted(deadline),
           ),
           title: Text(
             deadline.title,
@@ -1600,8 +1680,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (course.isNotEmpty)
-                  Text(course, maxLines: 1, overflow: TextOverflow.ellipsis),
+                if (course.isNotEmpty) _courseLine(deadline.course, course),
                 const SizedBox(height: 2),
                 Text(_formatDue(deadline.due)),
                 if (largeText) timeLeft,
@@ -1803,7 +1882,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                         ),
                         const SizedBox(height: 10),
                         if (deadline.course.isNotEmpty)
-                          Text(_displayCourse(deadline.course)),
+                          _courseLine(
+                            deadline.course,
+                            _displayCourse(deadline.course),
+                          ),
                         Text(_formatDue(deadline.due)),
                         if (priority != null) ...[
                           const SizedBox(height: 4),
@@ -1976,9 +2058,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton.icon(
-                    onPressed: () async {
-                      await widget.controller.toggleCompleted(deadline);
-                      if (context.mounted) Navigator.pop(context);
+                    onPressed: () {
+                      Navigator.pop(context);
+                      unawaited(_toggleCompleted(deadline));
                     },
                     icon: Icon(
                       widget.controller.completedIds.contains(
@@ -2025,9 +2107,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               ),
               const SizedBox(height: 10),
               Flexible(
-                child: ListView(
-                  shrinkWrap: true,
-                  children: deadlines.map(_deadlineCard).toList(),
+                // The sheet is its own route, so it listens for changes itself.
+                child: ListenableBuilder(
+                  listenable: widget.controller,
+                  builder: (context, _) => ListView(
+                    shrinkWrap: true,
+                    children: deadlines.map(_deadlineCard).toList(),
+                  ),
                 ),
               ),
             ],
@@ -2302,29 +2388,17 @@ class _SetupState extends State<_Setup> {
 }
 
 class _HeroCard extends StatelessWidget {
-  const _HeroCard({
-    required this.title,
-    required this.next,
-    required this.nextDueText,
-    required this.nextRemainingText,
-    required this.lastSyncText,
-    required this.isArabic,
-  });
+  const _HeroCard({required this.title, required this.lastSyncText});
 
   final String title;
-  final Deadline? next;
-  final String? nextDueText;
-  final String? nextRemainingText;
   final String? lastSyncText;
-  final bool isArabic;
-
-  String t(String en, String ar) => isArabic ? ar : en;
 
   @override
   Widget build(BuildContext context) {
     const start = MasariColors.primary;
     const end = MasariColors.navy;
     return Container(
+      width: double.infinity,
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         gradient: const LinearGradient(colors: [start, end]),
@@ -2343,49 +2417,8 @@ class _HeroCard extends StatelessWidget {
                 fontWeight: FontWeight.w900,
               ),
             ),
-            const SizedBox(height: 14),
-            if (next == null)
-              Text(t('Nothing urgent right now.', 'لا يوجد شيء عاجل الآن.'))
-            else ...[
-              Text(
-                t('NEXT DEADLINE', 'الموعد التالي'),
-                style: TextStyle(
-                  color: Colors.white.withValues(alpha: .82),
-                  fontWeight: FontWeight.w700,
-                  fontSize: 12,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                next!.title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w900,
-                  fontSize: 18,
-                ),
-              ),
-              if (nextRemainingText != null) ...[
-                const SizedBox(height: 7),
-                Text(
-                  nextRemainingText!,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ],
-              if (nextDueText != null) ...[
-                const SizedBox(height: 3),
-                Text(
-                  nextDueText!,
-                  style: TextStyle(color: Colors.white.withValues(alpha: .9)),
-                ),
-              ],
-            ],
             if (lastSyncText != null) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: 6),
               Text(
                 lastSyncText!,
                 style: TextStyle(color: Colors.white.withValues(alpha: .78)),
@@ -2406,12 +2439,14 @@ class _DeadlineCalendar extends StatelessWidget {
   const _DeadlineCalendar({
     required this.selectedDate,
     required this.deadlines,
+    required this.courseColors,
     required this.localeName,
     required this.onDateChanged,
   });
 
   final DateTime selectedDate;
   final List<Deadline> deadlines;
+  final MasariCourseColors courseColors;
   final String localeName;
   final ValueChanged<DateTime> onDateChanged;
 
@@ -2492,10 +2527,17 @@ class _DeadlineCalendar extends StatelessWidget {
             final date = DateTime(selectedDate.year, selectedDate.month, day);
             final selected = _sameDay(date, selectedDate);
             final today = _sameDay(date, DateTime.now());
-            final eventCount = deadlines
+            final events = deadlines
                 .where((deadline) => _sameDay(deadline.due, date))
-                .length;
-            final markerCount = eventCount > 3 ? 3 : eventCount;
+                .toList();
+            final eventCount = events.length;
+            // One dot per course first, so a busy course cannot hide others.
+            final courses = {for (final event in events) event.course};
+            final markers = [
+              ...courses,
+              for (var i = courses.length; i < eventCount; i++)
+                events.first.course,
+            ].take(3);
 
             return Semantics(
               button: true,
@@ -2537,26 +2579,22 @@ class _DeadlineCalendar extends StatelessWidget {
                       ),
                       SizedBox(
                         height: 8,
-                        child: markerCount == 0
+                        child: markers.isEmpty
                             ? null
                             : Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
-                                children: List.generate(
-                                  markerCount,
-                                  (_) => Container(
-                                    width: 5,
-                                    height: 5,
-                                    margin: const EdgeInsets.symmetric(
-                                      horizontal: 1,
+                                children: [
+                                  for (final course in markers)
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 1,
+                                      ),
+                                      child: MasariCourseDot(
+                                        size: 6,
+                                        color: courseColors.of(context, course),
+                                      ),
                                     ),
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      color: selected
-                                          ? scheme.primary
-                                          : scheme.secondary,
-                                    ),
-                                  ),
-                                ),
+                                ],
                               ),
                       ),
                     ],

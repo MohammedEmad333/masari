@@ -17,6 +17,7 @@ import 'package:moodle_reminder/services/course_share_codec.dart';
 import 'package:moodle_reminder/services/study_insights.dart';
 import 'package:moodle_reminder/screens/task_plans_screen.dart';
 import 'package:moodle_reminder/theme/masari_theme.dart';
+import 'package:moodle_reminder/theme/masari_course_colors.dart';
 import 'package:moodle_reminder/theme/masari_components.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -319,6 +320,7 @@ void main() {
     );
     expect(find.descendant(of: card, matching: find.text('1')), findsOneWidget);
     await tester.ensureVisible(card);
+    await tester.pump();
     await tester.tap(card);
     await _settle(tester);
     final sheet = find.byType(BottomSheet);
@@ -331,6 +333,139 @@ void main() {
       findsNothing,
     );
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a card completes in one tap and can be undone', (tester) async {
+    final app = await openShell(tester, tab: 1, tasks: [task('Lab', 2)]);
+    await tester.tap(find.byType(Checkbox).hitTestable());
+    await _settle(tester);
+    expect(app.completedIds, isNotEmpty);
+    // The message must not cover the pinned button.
+    expect(find.text('Add task').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('Undo'));
+    await _settle(tester);
+    expect(app.completedIds, isEmpty);
+    expect(find.text('Undo'), findsNothing);
+
+    await tester.tap(find.byType(Checkbox).hitTestable());
+    await _settle(tester);
+    await tester.pump(const Duration(seconds: 6));
+    await _settle(tester);
+    expect(find.text('Undo'), findsNothing);
+    expect(app.completedIds, isNotEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a checkbox inside a course sheet updates in place', (
+    tester,
+  ) async {
+    await openShell(tester, tab: 3, tasks: [task('Lab', 2, course: 'Physics')]);
+    await tester.tap(find.text('Physics'));
+    await _settle(tester);
+    final box = find.descendant(
+      of: find.byType(BottomSheet),
+      matching: find.byType(Checkbox),
+    );
+    await tester.tap(box);
+    await _settle(tester);
+    expect(tester.widget<Checkbox>(box).value, isTrue);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  test('quick changes reschedule reminders one at a time', () async {
+    var active = 0;
+    var most = 0;
+    final app = AppController(
+      CalendarRepository(),
+      reminderScheduler: () async {
+        active++;
+        if (active > most) most = active;
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+        active--;
+      },
+    );
+    addTearDown(app.dispose);
+    final lab = task('Lab', 2);
+    await Future.wait([app.toggleCompleted(lab), app.toggleCompleted(lab)]);
+    expect(most, 1);
+    expect(app.completedIds, isEmpty);
+  });
+
+  test('a failed reminder keeps the completed task', () async {
+    final app = AppController(
+      CalendarRepository(),
+      reminderScheduler: () async => throw StateError('no alarms'),
+    );
+    addTearDown(app.dispose);
+    await app.toggleCompleted(task('Lab', 2));
+    expect(app.completedIds, isNotEmpty);
+    expect(app.reminderSchedulingFailed, isTrue);
+  });
+
+  testWidgets('Home lists the next three tasks', (tester) async {
+    await openShell(
+      tester,
+      tasks: [for (var i = 1; i <= 5; i++) task('Essay $i', i)],
+    );
+    await tester.scrollUntilVisible(find.text('Essay 3'), 100);
+    expect(find.text('Essay 4'), findsNothing);
+    await tester.scrollUntilVisible(find.text('All tasks'), -100);
+    await tester.tap(find.text('All tasks'));
+    await _settle(tester);
+    expect(find.widgetWithText(AppBar, 'Tasks'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('courses have distinct, readable colours', (tester) async {
+    double contrast(Color a, Color b) {
+      final x = a.computeLuminance() + .05, y = b.computeLuminance() + .05;
+      return x > y ? x / y : y / x;
+    }
+
+    final names = [
+      'Physics',
+      'Maths',
+      'Art',
+      'فيزياء',
+      'IT',
+      'Law',
+      'PE',
+      'Bio',
+    ];
+    for (final theme in [MasariTheme.light, MasariTheme.dark]) {
+      late Set<Color> used;
+      await tester.pumpWidget(
+        Theme(
+          data: theme,
+          child: Builder(
+            builder: (context) {
+              final colors = MasariCourseColors(names);
+              used = {for (final name in names) colors.of(context, name)};
+              return const SizedBox();
+            },
+          ),
+        ),
+      );
+      final scheme = theme.colorScheme;
+      expect(used, hasLength(8));
+      for (final color in used) {
+        // The avatar letter sits on this colour; dots sit on cards.
+        expect(contrast(color, scheme.onPrimary), greaterThan(4.5));
+        expect(contrast(color, scheme.surface), greaterThan(3));
+      }
+      for (final background in [
+        scheme.surface,
+        scheme.surfaceContainerHigh,
+        scheme.surfaceContainerHighest,
+      ]) {
+        expect(contrast(scheme.onSurfaceVariant, background), greaterThan(4.5));
+        expect(contrast(scheme.primary, background), greaterThan(4.5));
+      }
+      expect(
+        contrast(scheme.onSecondaryContainer, scheme.secondaryContainer),
+        greaterThan(4.5),
+      );
+    }
   });
 
   testWidgets('a day in Week opens that day in the calendar', (tester) async {

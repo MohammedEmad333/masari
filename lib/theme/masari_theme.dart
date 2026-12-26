@@ -39,6 +39,9 @@ abstract final class MasariRadii {
 }
 
 abstract final class MasariTheme {
+  /// Task names look the same on every page.
+  static const taskTitle = TextStyle(fontWeight: FontWeight.w700);
+
   static ThemeData get light => _build(Brightness.light);
   static ThemeData get dark => _build(Brightness.dark);
 

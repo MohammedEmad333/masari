@@ -468,6 +468,91 @@ void main() {
     }
   });
 
+  testWidgets('search opens from the top bar and back closes it', (
+    tester,
+  ) async {
+    await openShell(tester, tab: 1, tasks: [task('Lab', 2), task('Essay', 3)]);
+    expect(find.byType(TextField).hitTestable(), findsNothing);
+    await tester.tap(find.byTooltip('Search tasks'));
+    await _settle(tester);
+    await tester.enterText(find.byType(TextField).hitTestable(), 'lab');
+    await _settle(tester);
+    expect(find.text('Essay').hitTestable(), findsNothing);
+    await tester.binding.handlePopRoute();
+    await _settle(tester);
+    expect(find.widgetWithText(AppBar, 'Tasks'), findsOneWidget);
+    expect(find.text('Essay').hitTestable(), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('course chips filter tasks and tap again to clear', (
+    tester,
+  ) async {
+    await openShell(
+      tester,
+      tab: 1,
+      tasks: [
+        task('Lab', 2, course: 'Physics'),
+        task('Essay', 3, course: 'Art'),
+      ],
+    );
+    final chip = find.widgetWithText(ChoiceChip, 'Physics');
+    await tester.ensureVisible(chip);
+    await tester.pump();
+    await tester.tap(chip);
+    await _settle(tester);
+    expect(find.text('Lab').hitTestable(), findsOneWidget);
+    expect(find.text('Essay').hitTestable(), findsNothing);
+    await tester.tap(chip);
+    await _settle(tester);
+    expect(find.text('Essay').hitTestable(), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Settings is its own page and follows a language change', (
+    tester,
+  ) async {
+    await openShell(tester, tab: 4);
+    expect(find.text('Language'), findsNothing);
+    await tester.tap(find.text('Settings'));
+    await _settle(tester);
+    await tester.tap(find.text('العربية'));
+    await _settle(tester);
+    expect(find.widgetWithText(AppBar, 'الإعدادات'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('disconnecting from Settings returns to Home', (tester) async {
+    await openShell(
+      tester,
+      tab: 4,
+      setup: (app) => app.calendarConnected = true,
+    );
+    await tester.tap(find.text('Settings'));
+    await _settle(tester);
+    final button = find.text('Disconnect Moodle');
+    await tester.scrollUntilVisible(
+      button,
+      300,
+      scrollable: find.byType(Scrollable).hitTestable().first,
+    );
+    await tester.ensureVisible(button);
+    await tester.pump();
+    await tester.tap(button);
+    await _settle(tester);
+    await tester.tap(find.text('Disconnect'));
+    // Clearing saved data goes through platform channels.
+    for (var i = 0; i < 5; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await _settle(tester);
+    }
+    expect(find.widgetWithText(AppBar, 'Home'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('a day in Week opens that day in the calendar', (tester) async {
     await openShell(tester, tab: 2, tasks: [task('Lab', 0)]);
     await tester.tap(find.text('Week'));
@@ -535,6 +620,8 @@ void main() {
       setup: (app) =>
           app.additionalCalendarUrls = ['https://example.edu/export.php'],
     );
+    await tester.tap(find.text('Settings'));
+    await _settle(tester);
     final remove = find.byTooltip('Remove calendar');
     await tester.scrollUntilVisible(
       remove,

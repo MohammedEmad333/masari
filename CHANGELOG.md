@@ -23,6 +23,9 @@
 - Give each course one colour across task cards, Courses, Calendar and Week.
 - Show the next three tasks on Home in place of links that repeated the tabs.
 - Match dialogs, sheets and chat bubbles to the app's blue tones in both themes.
+- Open task search from the top bar and filter by course with one row of chips.
+- Shorten free days in Week and tasks without steps in Task plans, and use one style for task names.
+- Move settings from More to their own page, and explain the study library while it is empty.
 
 ## 2.4.5
 

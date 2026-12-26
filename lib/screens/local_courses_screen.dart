@@ -16,6 +16,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../services/localized_text.dart';
 import '../services/local_course_library.dart';
 import '../services/local_course_search.dart';
+import '../theme/masari_components.dart';
 import 'masari_library_material_tile.dart';
 
 class LocalCoursesScreen extends StatefulWidget {
@@ -709,11 +710,13 @@ class _LocalCoursesScreenState extends State<LocalCoursesScreen> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _busy || _library == null ? null : _addCourse,
-        icon: const Icon(Icons.add),
-        label: Text(t('Add course', 'إضافة مساق')),
-      ),
+      floatingActionButton: _courses.isEmpty
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: _busy || _library == null ? null : _addCourse,
+              icon: const Icon(Icons.add),
+              label: Text(t('Add course', 'إضافة مساق')),
+            ),
       body: _busy
           ? const Center(child: CircularProgressIndicator())
           : _library == null
@@ -723,7 +726,24 @@ class _LocalCoursesScreenState extends State<LocalCoursesScreen> {
               ),
             )
           : _courses.isEmpty
-          ? Center(child: Text(t('Add your first course', 'أضف مساقك الأول')))
+          ? ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                MasariEmptyState(
+                  icon: Icons.folder_copy_outlined,
+                  title: t('Your library is empty', 'مكتبتك فارغة'),
+                  description: t(
+                    'Keep files and links for each course, sorted into chapters. You can also import a course a classmate shared, using the buttons at the top.',
+                    'احفظ ملفات وروابط كل مساق مرتبة في فصول. ويمكنك أيضًا استيراد مساق شاركه زميل من الأزرار في الأعلى.',
+                  ),
+                  action: FilledButton.icon(
+                    onPressed: _addCourse,
+                    icon: const Icon(Icons.add),
+                    label: Text(t('Add course', 'إضافة مساق')),
+                  ),
+                ),
+              ],
+            )
           : ListView(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 96),
               children: [

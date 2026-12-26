@@ -83,6 +83,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   final _taskSearchController = TextEditingController();
   MasariScheduleView _scheduleView = MasariScheduleView.calendar;
   String _searchQuery = '';
+  bool _searchOpen = false;
   final _expandedSections = <String>{};
   String? _selectedCourse;
   String _courseCalendarFilter = 'all';
@@ -113,12 +114,28 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     return PopScope(
       canPop: _index == MasariTab.home.index,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) setState(() => _index = MasariTab.home.index);
+        if (didPop) return;
+        if (_index == MasariTab.tasks.index && _searchOpen) {
+          return _closeSearch();
+        }
+        setState(() => _index = MasariTab.home.index);
       },
       child: Scaffold(
         appBar: AppBar(
           title: Text(titles[_index]),
           actions: [
+            if (_index == MasariTab.tasks.index)
+              IconButton(
+                tooltip: _searchOpen
+                    ? t('Close search', 'إغلاق البحث')
+                    : t('Search tasks', 'البحث في المهام'),
+                onPressed: _searchOpen
+                    ? _closeSearch
+                    : () => setState(() => _searchOpen = true),
+                icon: Icon(
+                  _searchOpen ? Icons.search_off_rounded : Icons.search_rounded,
+                ),
+              ),
             IconButton(
               tooltip: t('Sync now', 'مزامنة الآن'),
               onPressed: controller.busy || !_canSync ? null : _sync,
@@ -133,7 +150,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         ),
         body: IndexedStack(
           index: _index,
-          children: [_home(), _tasks(), _schedule(), _courses(), _settings()],
+          children: [_home(), _tasks(), _schedule(), _courses(), _more()],
         ),
         bottomNavigationBar: MasariPrimaryNavigation(
           selectedIndex: _index,
@@ -142,6 +159,14 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         ),
       ),
     );
+  }
+
+  void _closeSearch() {
+    _taskSearchController.clear();
+    setState(() {
+      _searchOpen = false;
+      _searchQuery = '';
+    });
   }
 
   Future<void> _openCloudBackup() async {
@@ -230,8 +255,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       );
     } else if (widget.controller.reminderSchedulingFailed) {
       message = t(
-        'Calendar updated, but reminders could not be scheduled. Use Repair reminders in More.',
-        'تم تحديث التقويم، لكن تعذّرت جدولة التنبيهات. استخدم إصلاح التنبيهات من صفحة المزيد.',
+        'Calendar updated, but reminders could not be scheduled. Use Repair reminders in Settings.',
+        'تم تحديث التقويم، لكن تعذّرت جدولة التنبيهات. استخدم إصلاح التنبيهات من الإعدادات.',
       );
     } else if (widget.controller.syncWarning != null) {
       message = t(
@@ -494,8 +519,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                               content: Text(
                                 widget.controller.reminderSchedulingFailed
                                     ? t(
-                                        'Task saved. Use Repair reminders in More.',
-                                        'حُفظت المهمة. استخدم إصلاح التنبيهات من صفحة المزيد.',
+                                        'Task saved. Use Repair reminders in Settings.',
+                                        'حُفظت المهمة. استخدم إصلاح التنبيهات من الإعدادات.',
                                       )
                                     : t('Task saved.', 'تم حفظ المهمة.'),
                               ),
@@ -705,37 +730,54 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           final day = entry.key;
           final tasks = entry.value;
           final isToday = _sameDay(day, now);
+          final label = DateFormat(
+            _ar ? 'EEEE، d MMMM' : 'EEEE, MMM d',
+            _localeName,
+          ).format(day);
+          void open() => setState(() {
+            _selectedDate = day;
+            _scheduleView = MasariScheduleView.calendar;
+          });
+          final icon = Icon(
+            isToday ? Icons.today_rounded : Icons.calendar_today_outlined,
+          );
+          // Free days take one short line, leaving room for busy ones.
+          if (tasks.isEmpty) {
+            return ListTile(
+              dense: true,
+              visualDensity: VisualDensity.compact,
+              leading: icon,
+              selected: isToday,
+              title: Text(label),
+              trailing: Text(t('No tasks', 'لا توجد مهام')),
+              onTap: open,
+            );
+          }
           return ListTile(
-            leading: Icon(
-              isToday ? Icons.today_rounded : Icons.calendar_today_outlined,
-            ),
+            leading: icon,
             selected: isToday,
-            title: Text(
-              DateFormat(
-                _ar ? 'EEEE، d MMMM' : 'EEEE, MMM d',
-                _localeName,
-              ).format(day),
-            ),
-            onTap: () => setState(() {
-              _selectedDate = day;
-              _scheduleView = MasariScheduleView.calendar;
-            }),
-            subtitle: tasks.isEmpty
-                ? Text(t('No tasks', 'لا توجد مهام'))
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      for (final task in tasks.take(3))
-                        _courseLine(task.course, task.title),
-                      if (tasks.length > 3)
-                        Text(
-                          t(
-                            '+${tasks.length - 3} more',
-                            '+${tasks.length - 3} أخرى',
-                          ),
-                        ),
-                    ],
+            title: Text(label),
+            onTap: open,
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final task in tasks.take(3))
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: _courseLine(
+                      task.course,
+                      task.title,
+                      style: MasariTheme.taskTitle.copyWith(
+                        color: Theme.of(context).colorScheme.onSurface,
+                      ),
+                    ),
                   ),
+                if (tasks.length > 3)
+                  Text(
+                    t('+${tasks.length - 3} more', '+${tasks.length - 3} أخرى'),
+                  ),
+              ],
+            ),
             trailing: Text('${tasks.length}'),
           );
         }),
@@ -799,45 +841,50 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
-        _section(t('My tasks today', 'مهامي اليوم'), '${today.length}'),
-        const SizedBox(height: 8),
-        if (today.isEmpty)
-          Text(t('Nothing left for today.', 'لا شيء متبقٍ لليوم.')),
-        ...today.map(_deadlineCard),
-        const SizedBox(height: 16),
-        TextField(
-          controller: _taskSearchController,
-          decoration: InputDecoration(
-            prefixIcon: const Icon(Icons.search_rounded),
-            labelText: t('Search deadlines', 'ابحث عن المهام'),
-          ),
-          onChanged: (value) => setState(() => _searchQuery = value),
-        ),
-        const SizedBox(height: 10),
-        Text(
-          t('Filter by course', 'تصفية حسب المساق'),
-          style: Theme.of(context).textTheme.labelLarge,
-        ),
-        const SizedBox(height: 8),
-        DropdownButtonFormField<String>(
-          key: ValueKey(selectedCourse),
-          initialValue: selectedCourse ?? '',
-          decoration: const InputDecoration(
-            contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-          ),
-          items: [
-            DropdownMenuItem(
-              value: '',
-              child: Text(t('All courses', 'كل المساقات')),
+        if (_searchOpen) ...[
+          TextField(
+            controller: _taskSearchController,
+            autofocus: true,
+            textInputAction: TextInputAction.search,
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.search_rounded),
+              labelText: t('Search deadlines', 'ابحث عن المهام'),
             ),
-            ...(courses.toList()..sort()).map(
-              (course) => DropdownMenuItem(value: course, child: Text(course)),
+            onChanged: (value) => setState(() => _searchQuery = value),
+          ),
+          const SizedBox(height: 8),
+        ],
+        if (courses.isNotEmpty) ...[
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                ChoiceChip(
+                  label: Text(t('All courses', 'كل المساقات')),
+                  selected: selectedCourse == null,
+                  showCheckmark: false,
+                  onSelected: (_) => setState(() => _selectedCourse = null),
+                ),
+                for (final course in courses.toList()..sort()) ...[
+                  const SizedBox(width: 8),
+                  ChoiceChip(
+                    avatar: MasariCourseDot(
+                      color: _courseColors.of(context, course),
+                    ),
+                    label: Text(_displayCourse(course)),
+                    selected: selectedCourse == course,
+                    showCheckmark: false,
+                    // Tapping the chosen course again shows all of them.
+                    onSelected: (selected) => setState(
+                      () => _selectedCourse = selected ? course : null,
+                    ),
+                  ),
+                ],
+              ],
             ),
-          ],
-          onChanged: (value) => setState(() {
-            _selectedCourse = value == null || value.isEmpty ? null : value;
-          }),
-        ),
+          ),
+          const SizedBox(height: 8),
+        ],
         if (hasFilters)
           MasariTaskFilterSummary(
             arabic: _ar,
@@ -850,6 +897,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               });
             },
           ),
+        _section(t('My tasks today', 'مهامي اليوم'), '${today.length}'),
+        const SizedBox(height: 8),
+        if (today.isEmpty)
+          Text(t('Nothing left for today.', 'لا شيء متبقٍ لليوم.')),
+        ...today.map(_deadlineCard),
         if (hasFilters && deadlines.isEmpty && completed.isEmpty)
           _empty(
             Icons.search_off_rounded,
@@ -1375,6 +1427,52 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     }
   }
 
+  Widget _more() => ListView(
+    padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+    children: [
+      _settingsCard(
+        t('Quick access', 'وصول سريع'),
+        MasariMoreQuickAccess(
+          arabic: _ar,
+          masariAccountEnabled: OracleAccountClient.enabled,
+          onAccount: _openAccount,
+          onBackup: _openCloudBackup,
+          onTaskPlans: _openTaskPlans,
+          onAssistant: _openAiAssistant,
+        ),
+      ),
+      const SizedBox(height: 12),
+      Card(
+        clipBehavior: Clip.antiAlias,
+        child: ListTile(
+          leading: const Icon(Icons.settings_outlined),
+          title: Text(t('Settings', 'الإعدادات')),
+          subtitle: Text(
+            t(
+              'Calendars, reminders, theme and language',
+              'التقويمات والتنبيهات والسمة واللغة',
+            ),
+          ),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: _openSettings,
+        ),
+      ),
+    ],
+  );
+
+  Future<void> _openSettings() => Navigator.of(context).push<void>(
+    MaterialPageRoute<void>(
+      // The page is its own route, so it listens for changes itself.
+      builder: (_) => ListenableBuilder(
+        listenable: widget.controller,
+        builder: (context, _) => Scaffold(
+          appBar: AppBar(title: Text(t('Settings', 'الإعدادات'))),
+          body: _settings(),
+        ),
+      ),
+    ),
+  );
+
   Widget _settings() {
     final controller = widget.controller;
     const choices = [72, 48, 24, 6, 1];
@@ -1382,18 +1480,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
-        _settingsCard(
-          t('Quick access', 'وصول سريع'),
-          MasariMoreQuickAccess(
-            arabic: _ar,
-            masariAccountEnabled: OracleAccountClient.enabled,
-            onAccount: _openAccount,
-            onBackup: _openCloudBackup,
-            onTaskPlans: _openTaskPlans,
-            onAssistant: _openAiAssistant,
-          ),
-        ),
-        const SizedBox(height: 12),
         _settingsCard(
           t('Appearance', 'المظهر'),
           DropdownButtonFormField<ThemeMode>(
@@ -1569,12 +1655,19 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     widget.controller.allDeadlines.map((task) => task.course),
   );
 
-  Widget _courseLine(String course, String text) => Row(
+  Widget _courseLine(String course, String text, {TextStyle? style}) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
       MasariCourseDot(color: _courseColors.of(context, course)),
       const SizedBox(width: 6),
-      Flexible(child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis)),
+      Flexible(
+        child: Text(
+          text,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: style,
+        ),
+      ),
     ],
   );
 
@@ -1670,8 +1763,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             deadline.title,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontWeight: FontWeight.w700,
+            style: MasariTheme.taskTitle.copyWith(
               decoration: completed ? TextDecoration.lineThrough : null,
             ),
           ),
@@ -2148,7 +2240,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     );
     if (confirmed == true) {
       await widget.controller.disconnect();
-      if (mounted) setState(() => _index = 0);
+      if (!mounted) return;
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      setState(() => _index = MasariTab.home.index);
     }
   }
 }

@@ -4,6 +4,7 @@ import '../models/deadline.dart';
 import '../models/task_step.dart';
 import '../services/study_insights.dart';
 import '../services/task_plan_repository.dart';
+import '../theme/masari_theme.dart';
 
 /// Student-owned steps are local and remain independent of Moodle sync.
 class TaskPlansScreen extends StatefulWidget {
@@ -246,6 +247,22 @@ class _TaskPlansScreenState extends State<TaskPlansScreen> {
         TaskPlan(deadlineId: deadline.stableKey, steps: const []);
     final steps = [...plan.steps]
       ..sort((a, b) => a.scheduledFor.compareTo(b.scheduledFor));
+    if (steps.isEmpty) {
+      return Card(
+        margin: const EdgeInsets.only(bottom: 8),
+        clipBehavior: Clip.antiAlias,
+        child: ListTile(
+          title: Text(deadline.title, style: MasariTheme.taskTitle),
+          subtitle: Text(tr('No steps yet', 'لا خطوات بعد')),
+          trailing: IconButton(
+            tooltip: tr('Add step', 'إضافة خطوة'),
+            icon: const Icon(Icons.add_rounded),
+            onPressed: () => _newStep(deadline),
+          ),
+          onTap: () => _newStep(deadline),
+        ),
+      );
+    }
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       child: Padding(
@@ -255,7 +272,9 @@ class _TaskPlansScreenState extends State<TaskPlansScreen> {
           children: [
             Text(
               deadline.title,
-              style: Theme.of(context).textTheme.titleMedium,
+              style: Theme.of(
+                context,
+              ).textTheme.bodyLarge?.merge(MasariTheme.taskTitle),
             ),
             const SizedBox(height: 8),
             LinearProgressIndicator(value: plan.progress),

@@ -12,7 +12,7 @@ Brand personality: clear, encouraging, practical, private-by-default. Avoid conf
 
 ## 2. Logo & existing assets | الشعار
 
-- Preserve the current launcher icon and the in-app name. Source: `android/app/src/main/res/drawable-nodpi/masari_launcher.webp` and the existing Android resources.
+- Preserve the current launcher icon and the in-app name. Artwork: `masari_icon_clean.png`. Android shows it as an adaptive icon (`mipmap-anydpi-v26/ic_launcher.xml`), whose layer extends the blue background past the edges so launchers never fill a gap with white.
 - Do not stretch, recolor or place text over the launcher artwork. Keep generous padding around it.
 - Dark/light app surfaces must not depend on a differently signed or newly identified Android app.
 - A redesigned icon, splash screen or marketing illustration requires a separately reviewed brand proposal; this phase does **not** change them.

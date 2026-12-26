@@ -26,6 +26,7 @@
 - Open task search from the top bar and filter by course with one row of chips.
 - Shorten free days in Week and tasks without steps in Task plans, and use one style for task names.
 - Move settings from More to their own page, and explain the study library while it is empty.
+- Fill the whole launcher icon shape, removing the white line under the icon on some phones.
 
 ## 2.4.5
 

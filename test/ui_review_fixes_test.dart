@@ -13,6 +13,10 @@ import 'package:moodle_reminder/screens/local_courses_screen.dart';
 import 'package:moodle_reminder/services/calendar_repository.dart';
 import 'package:moodle_reminder/services/local_course_library.dart';
 import 'package:moodle_reminder/services/localized_text.dart';
+import 'package:moodle_reminder/services/course_share_codec.dart';
+import 'package:moodle_reminder/services/study_insights.dart';
+import 'package:moodle_reminder/screens/task_plans_screen.dart';
+import 'package:moodle_reminder/theme/masari_theme.dart';
 import 'package:moodle_reminder/theme/masari_components.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -281,10 +285,223 @@ void main() {
         ),
       ],
     );
+    tester.view.physicalSize = const Size(400, 1600);
+    await _settle(tester);
+    // Below the date it can use the full width, so no word is cut off.
     final left = find.textContaining('متبقي').hitTestable().first;
-    expect(tester.getSize(left).width, lessThanOrEqualTo(104));
+    final title = find.text('مراجعة').hitTestable().first;
+    expect(
+      tester.getTopLeft(left).dy,
+      greaterThan(tester.getBottomLeft(title).dy),
+    );
+    expect(tester.getSize(title).width, greaterThan(80));
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a task due today is listed once', (tester) async {
+    final soon = DateTime(today.year, today.month, today.day, 23, 59, 59);
+    await openShell(
+      tester,
+      tab: 1,
+      tasks: [Deadline(uid: 't', title: 'Tonight', due: soon)],
+    );
+    expect(find.text('Tonight'), findsOneWidget);
+    expect(find.text('Nothing due after today'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Home insights match Tasks and open their list', (tester) async {
+    await openShell(tester, tasks: [task('Recent', -2), task('Ancient', -40)]);
+    final card = find.ancestor(
+      of: find.text('Overdue'),
+      matching: find.byType(Card),
+    );
+    expect(find.descendant(of: card, matching: find.text('1')), findsOneWidget);
+    await tester.ensureVisible(card);
+    await tester.tap(card);
+    await _settle(tester);
+    final sheet = find.byType(BottomSheet);
+    expect(
+      find.descendant(of: sheet, matching: find.text('Recent')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: sheet, matching: find.text('Ancient')),
+      findsNothing,
+    );
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a day in Week opens that day in the calendar', (tester) async {
+    await openShell(tester, tab: 2, tasks: [task('Lab', 0)]);
+    await tester.tap(find.text('Week'));
+    await _settle(tester);
+    expect(find.text('Add task').hitTestable(), findsOneWidget);
+    // Off-stage tabs also mention the task, so scroll within Week.
+    await tester.scrollUntilVisible(
+      find.text('Lab').hitTestable(),
+      100,
+      scrollable: find.byType(Scrollable).hitTestable().first,
+    );
+    await tester.tap(find.text('Lab').hitTestable());
+    await _settle(tester);
+    expect(find.byType(MasariCountBadge), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  test('week can start on the same day as the calendar', () {
+    final saturday = DateTime(2030, 1, 12);
+    for (var day = 12; day < 19; day++) {
+      expect(
+        StudyInsights.week(
+          const [],
+          DateTime(2030, 1, day),
+          firstWeekday: DateTime.saturday,
+        ).keys.first,
+        saturday,
+      );
+    }
+  });
+
+  testWidgets('Android back goes Home before leaving', (tester) async {
+    await openShell(tester, tab: 3);
+    expect(find.widgetWithText(AppBar, 'Courses'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await _settle(tester);
+    expect(find.widgetWithText(AppBar, 'Home'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the calendar link has its own Connect button', (tester) async {
+    await openShell(tester);
+    await tester.tap(find.text('Connect your university calendar'));
+    await _settle(tester);
+    final connect = tester.getCenter(find.text('Connect this link')).dy;
+    expect(
+      connect,
+      greaterThan(tester.getCenter(find.text('Moodle calendar URL')).dy),
+    );
+    expect(
+      connect,
+      lessThan(
+        tester.getCenter(find.text('Or connect using university sign-in')).dy,
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('removing an extra calendar asks first', (tester) async {
+    await openShell(
+      tester,
+      tab: 4,
+      setup: (app) =>
+          app.additionalCalendarUrls = ['https://example.edu/export.php'],
+    );
+    final remove = find.byTooltip('Remove calendar');
+    await tester.scrollUntilVisible(
+      remove,
+      200,
+      scrollable: find.byType(Scrollable).hitTestable().first,
+    );
+    await tester.ensureVisible(remove);
+    await tester.pump();
+    await tester.tap(remove);
+    await _settle(tester);
+    expect(find.text('Remove calendar?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await _settle(tester);
+    expect(remove, findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('task plans separate finished tasks and confirm deletion', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'task_plans_v1':
+          '{"Now":{"deadlineId":"Now","steps":[{"id":"1","title":"Read",'
+          '"scheduledFor":"2030-01-01T00:00:00.000","status":"notStarted"}]}}',
+    });
+    final current = task('Now', 1);
+    await tester.pumpWidget(
+      _app(
+        TaskPlansScreen(
+          arabic: false,
+          deadlines: [current, task('Ancient', -40), task('Finished', 2)],
+          completedIds: {task('Finished', 2).stableKey},
+        ),
+      ),
+    );
+    await _settle(tester);
+    expect(find.text('Ancient'), findsNothing);
+    expect(find.text('Finished'), findsNothing);
+    await tester.tap(find.byTooltip('Delete step'));
+    await _settle(tester);
+    await tester.tap(find.text('Cancel'));
+    await _settle(tester);
+    expect(find.text('Read'), findsOneWidget);
+    await tester.tap(find.byTooltip('Delete step'));
+    await _settle(tester);
+    await tester.tap(find.text('Delete'));
+    await _settle(tester);
+    expect(find.text('Read'), findsNothing);
+    await tester.tap(find.text('Completed and older tasks (2)'));
+    await _settle(tester);
+    expect(find.text('Ancient'), findsOneWidget);
+    expect(find.text('Finished'), findsOneWidget);
+  });
+
+  test('deadline colours are readable on their card', () {
+    double contrast(Color a, Color b) {
+      final x = a.computeLuminance() + .05, y = b.computeLuminance() + .05;
+      return x > y ? x / y : y / x;
+    }
+
+    for (final (background, colors) in [
+      (
+        MasariColors.surfaceLight,
+        [
+          MasariColors.dueTodayLight,
+          MasariColors.dueSoonLight,
+          MasariColors.dueThisWeekLight,
+        ],
+      ),
+      (
+        MasariColors.surfaceDark,
+        [
+          MasariColors.dueTodayDark,
+          MasariColors.dueSoonDark,
+          MasariColors.dueThisWeekDark,
+        ],
+      ),
+    ]) {
+      for (final color in colors) {
+        expect(contrast(color, background), greaterThan(4.5));
+      }
+    }
+  });
+
+  test('a shared course keeps its long links', () {
+    final library = LocalCourseLibrary(Directory.systemTemp);
+    final url = 'https://example.edu/${'a' * 600}';
+    final link = CourseShareCodec.encode(
+      LocalCourse(
+        id: 'c',
+        name: 'Physics',
+        chapters: [
+          CourseChapter(
+            id: 'h',
+            name: 'Motion',
+            materials: [library.createLink('Slides', url)],
+          ),
+        ],
+      ),
+    );
+    final course = CourseShareCodec.decode(link, library);
+    expect(course.chapters.single.materials.single.value, url);
   });
 
   testWidgets('assistant has a back button and keeps its chats', (

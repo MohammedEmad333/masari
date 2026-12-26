@@ -101,8 +101,8 @@ class _OracleAccountScreenState extends State<OracleAccountScreen> {
       if (mounted) {
         setState(
           () => _status = t(
-            'Oracle sign-in failed. Check Google sign-in and connection.',
-            'تعذّر تسجيل الدخول إلى Oracle. تحقق من حساب Google والاتصال.',
+            'Sign-in failed. Check your Google account and connection.',
+            'تعذّر تسجيل الدخول. تحقق من حساب Google والاتصال.',
           ),
         );
       }
@@ -145,8 +145,8 @@ class _OracleAccountScreenState extends State<OracleAccountScreen> {
         title: Text(t('Delete Masari account?', 'حذف حساب مساري؟')),
         content: Text(
           t(
-            'Your Oracle account and cloud backups will be deleted. Tasks and calendars stored only on this device will remain. This cannot be undone.',
-            'سيُحذف حساب Oracle والنسخ السحابية. المهام والتقاويم المخزنة على هذا الجهاز ستبقى. لا يمكن التراجع عن الحذف.',
+            'Your Masari account and cloud backups will be deleted. Tasks and calendars stored only on this device will remain. This cannot be undone.',
+            'سيُحذف حساب مساري والنسخ السحابية. المهام والتقاويم المخزنة على هذا الجهاز ستبقى. لا يمكن التراجع عن الحذف.',
           ),
         ),
         actions: [
@@ -171,7 +171,7 @@ class _OracleAccountScreenState extends State<OracleAccountScreen> {
           _signedIn = false;
           _name = null;
           _google = null;
-          _status = t('Oracle account deleted.', 'تم حذف حساب Oracle.');
+          _status = t('Masari account deleted.', 'تم حذف حساب مساري.');
         });
       }
     } catch (_) {

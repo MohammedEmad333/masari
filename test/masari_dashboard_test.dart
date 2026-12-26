@@ -25,7 +25,7 @@ void main() {
                       child: MasariStudyOverview(
                         arabic: arabic,
                         completionPercent: 75,
-                        dueSoonCount: 3,
+                        dueTodayCount: 3,
                         overdueCount: 0,
                         conflictCount: 2,
                       ),
@@ -57,7 +57,7 @@ void main() {
           body: MasariStudyOverview(
             arabic: false,
             completionPercent: 0,
-            dueSoonCount: 0,
+            dueTodayCount: 0,
             overdueCount: 0,
             conflictCount: 0,
           ),
@@ -66,7 +66,7 @@ void main() {
     );
 
     expect(find.text('Completed'), findsOneWidget);
-    expect(find.text('Next 7 days'), findsOneWidget);
+    expect(find.text('Due today'), findsOneWidget);
     expect(find.text('Overdue'), findsOneWidget);
     expect(find.text('Conflicts'), findsOneWidget);
     expect(find.text('0%'), findsOneWidget);

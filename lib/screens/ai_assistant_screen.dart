@@ -1076,13 +1076,13 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
         );
       case 'network_error':
         return t(
-          'Could not reach Oracle. Check your connection and try again.',
-          'تعذّر الاتصال بخادم Oracle. تحقق من الإنترنت وحاول مجددًا.',
+          'Could not reach the Masari server. Check your connection and try again.',
+          'تعذّر الاتصال بخادم مساري. تحقق من الإنترنت وحاول مجددًا.',
         );
       case 'invalid_response':
         return t(
-          'Oracle returned an invalid response.',
-          'أعاد خادم Oracle استجابة غير صالحة.',
+          'The Masari server sent an unreadable reply. Try again.',
+          'أرسل خادم مساري ردًا غير مفهوم. حاول مجددًا.',
         );
       case 'not_configured':
         return t(
@@ -1098,10 +1098,10 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
         return t(
           _accountsEnabled
               ? 'Your Masari session expired. Sign in to your account again.'
-              : 'Your Oracle AI session has expired or was revoked. Re-pair the device.',
+              : 'Your assistant session has expired or was revoked. Re-pair the device.',
           _accountsEnabled
               ? 'انتهت جلسة مساري. سجّل الدخول إلى حسابك مجددًا.'
-              : 'انتهت جلسة مساعد Oracle أو أُلغيت. يلزم إعادة ربط الجهاز.',
+              : 'انتهت جلسة المساعد أو أُلغيت. يلزم إعادة ربط الجهاز.',
         );
       case 'session_storage_error':
         return t(

@@ -70,16 +70,20 @@ class _LocalCoursesScreenState extends State<LocalCoursesScreen> {
       }
     } catch (_) {
       if (mounted) setState(() => _busy = false);
-      _error();
+      _error(t('Could not open storage', 'تعذّر فتح مساحة التخزين'));
     }
   }
 
-  void _error() {
+  void _error([String? message]) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          t('Could not save the course library', 'تعذّر حفظ المكتبة الدراسية'),
+          message ??
+              t(
+                'Could not save the course library',
+                'تعذّر حفظ المكتبة الدراسية',
+              ),
         ),
       ),
     );
@@ -115,12 +119,15 @@ class _LocalCoursesScreenState extends State<LocalCoursesScreen> {
     }
   }
 
-  Future<void> _commit(List<LocalCourse> next) async {
+  /// False when nothing was saved. Callers must then keep the user's files.
+  Future<bool> _commit(List<LocalCourse> next) async {
     try {
       await _library!.save(next);
       if (mounted) setState(() => _courses = next);
+      return true;
     } catch (_) {
       _error();
+      return false;
     }
   }
 
@@ -159,7 +166,7 @@ class _LocalCoursesScreenState extends State<LocalCoursesScreen> {
         ),
       );
     } catch (_) {
-      _error();
+      _error(t('Could not share this course', 'تعذّرت مشاركة المساق'));
     }
   }
 
@@ -169,7 +176,7 @@ class _LocalCoursesScreenState extends State<LocalCoursesScreen> {
       if (selected.isEmpty || selected.first.path == null) return;
       final path = selected.first.path!;
       if (!path.toLowerCase().endsWith('.zip')) {
-        _error();
+        _error(t('Choose a .zip course bundle.', 'اختر حزمة مساق بصيغة ZIP.'));
         return;
       }
       final preview = await CourseZipBundle.previewCourse(File(path));
@@ -256,7 +263,12 @@ class _LocalCoursesScreenState extends State<LocalCoursesScreen> {
         }
       }
     } catch (_) {
-      _error();
+      _error(
+        t(
+          'Could not import this file. It may be damaged or not a Masari course.',
+          'تعذّر استيراد الملف. قد يكون تالفًا أو ليس مساقًا من مساري.',
+        ),
+      );
     }
   }
 
@@ -271,7 +283,7 @@ class _LocalCoursesScreenState extends State<LocalCoursesScreen> {
         'language': widget.arabic ? 'ar' : 'en',
       });
     } catch (_) {
-      _error();
+      _error(t('Could not share this course', 'تعذّرت مشاركة المساق'));
     }
   }
 
@@ -473,7 +485,12 @@ class _LocalCoursesScreenState extends State<LocalCoursesScreen> {
         }
       }
     } catch (_) {
-      _error();
+      _error(
+        t(
+          'This course link is not valid or is incomplete.',
+          'رابط المساق غير صالح أو غير مكتمل.',
+        ),
+      );
     }
   }
 
@@ -503,13 +520,20 @@ class _LocalCoursesScreenState extends State<LocalCoursesScreen> {
 
   Future<void> _removeCourse(LocalCourse course) async {
     if (!await _confirm()) return;
+    if (!await _commit(_courses.where((c) => c.id != course.id).toList())) {
+      return;
+    }
     try {
-      await _commit(_courses.where((c) => c.id != course.id).toList());
       for (final chapter in course.chapters) {
         await _library!.deleteChapterFiles(chapter);
       }
     } catch (_) {
-      _error();
+      _error(
+        t(
+          'Removed, but its copied files could not be deleted.',
+          'تم الحذف، لكن تعذّر حذف الملفات المنسوخة.',
+        ),
+      );
     }
   }
 
@@ -522,7 +546,7 @@ class _LocalCoursesScreenState extends State<LocalCoursesScreen> {
     ]);
   }
 
-  Future<void> _replaceCourse(
+  Future<bool> _replaceCourse(
     LocalCourse course,
     List<CourseChapter> chapters,
   ) => _commit([
@@ -533,7 +557,7 @@ class _LocalCoursesScreenState extends State<LocalCoursesScreen> {
         c,
   ]);
 
-  Future<void> _replaceChapter(
+  Future<bool> _replaceChapter(
     LocalCourse course,
     CourseChapter chapter,
     List<CourseMaterial> materials,
@@ -562,14 +586,20 @@ class _LocalCoursesScreenState extends State<LocalCoursesScreen> {
 
   Future<void> _removeChapter(LocalCourse course, CourseChapter chapter) async {
     if (!await _confirm()) return;
-    await _replaceCourse(
+    final saved = await _replaceCourse(
       course,
       course.chapters.where((ch) => ch.id != chapter.id).toList(),
     );
+    if (!saved) return;
     try {
       await _library!.deleteChapterFiles(chapter);
     } catch (_) {
-      _error();
+      _error(
+        t(
+          'Removed, but its copied files could not be deleted.',
+          'تم الحذف، لكن تعذّر حذف الملفات المنسوخة.',
+        ),
+      );
     }
   }
 
@@ -583,10 +613,15 @@ class _LocalCoursesScreenState extends State<LocalCoursesScreen> {
           if (file.path == null) continue;
           copied.add(await _library!.importFile(file.path!, file.name));
         }
-        await _replaceChapter(course, chapter, [
+        final saved = await _replaceChapter(course, chapter, [
           ...chapter.materials,
           ...copied,
         ]);
+        if (!saved) {
+          for (final item in copied) {
+            await _library!.deleteMaterial(item);
+          }
+        }
       } catch (_) {
         for (final item in copied) {
           await _library!.deleteMaterial(item);
@@ -594,7 +629,7 @@ class _LocalCoursesScreenState extends State<LocalCoursesScreen> {
         rethrow;
       }
     } catch (_) {
-      _error();
+      _error(t('Could not add the files', 'تعذّرت إضافة الملفات'));
     }
   }
 
@@ -617,15 +652,21 @@ class _LocalCoursesScreenState extends State<LocalCoursesScreen> {
     CourseMaterial item,
   ) async {
     if (!await _confirm()) return;
-    await _replaceChapter(
+    final saved = await _replaceChapter(
       course,
       chapter,
       chapter.materials.where((m) => m.id != item.id).toList(),
     );
+    if (!saved) return;
     try {
       await _library!.deleteMaterial(item);
     } catch (_) {
-      _error();
+      _error(
+        t(
+          'Removed, but its copied files could not be deleted.',
+          'تم الحذف، لكن تعذّر حذف الملفات المنسوخة.',
+        ),
+      );
     }
   }
 
@@ -636,14 +677,16 @@ class _LocalCoursesScreenState extends State<LocalCoursesScreen> {
           Uri.parse(item.value),
           mode: LaunchMode.externalApplication,
         )) {
-          _error();
+          _error(t('Could not open this item', 'تعذّر فتح هذا العنصر'));
         }
       } else {
         final result = await OpenFilex.open(item.value);
-        if (result.type != ResultType.done) _error();
+        if (result.type != ResultType.done) {
+          _error(t('Could not open this item', 'تعذّر فتح هذا العنصر'));
+        }
       }
     } catch (_) {
-      _error();
+      _error(t('Could not open this item', 'تعذّر فتح هذا العنصر'));
     }
   }
 
@@ -737,7 +780,8 @@ class _LocalCoursesScreenState extends State<LocalCoursesScreen> {
                     margin: const EdgeInsets.only(bottom: 8),
                     child: ExpansionTile(
                       key: ValueKey(course.id),
-                      leading: const Icon(Icons.menu_book_outlined),
+                      // Leaves room for the menu while showing that this expands.
+                      controlAffinity: ListTileControlAffinity.leading,
                       title: Text(course.name),
                       subtitle: Text(
                         '${CountNoun.chapter.text(course.chapters.length, arabic: widget.arabic)} • '
@@ -780,7 +824,7 @@ class _LocalCoursesScreenState extends State<LocalCoursesScreen> {
                         for (final chapter in course.chapters)
                           ExpansionTile(
                             key: ValueKey(chapter.id),
-                            leading: const Icon(Icons.folder_outlined),
+                            controlAffinity: ListTileControlAffinity.leading,
                             title: Text(chapter.name),
                             subtitle: Text(
                               '${CountNoun.file.text(localChapterFileCount(chapter), arabic: widget.arabic)} • '
@@ -894,8 +938,12 @@ class _LinkDialogState extends State<_LinkDialog> {
   void _save() {
     final title = _title.text.trim();
     CourseMaterial? item;
+    // Cloud backup and course sharing accept links up to this length.
+    final tooLong = _url.text.trim().length > 4096;
     try {
-      item = widget.library.createLink(title, _url.text);
+      if (!tooLong) {
+        item = widget.library.createLink(title, _url.text);
+      }
     } on FormatException {
       // Shown beside the field below.
     }
@@ -905,7 +953,9 @@ class _LinkDialogState extends State<_LinkDialog> {
     }
     setState(() {
       _titleError = title.isEmpty ? t('Enter a title.', 'اكتب عنوانًا.') : null;
-      _urlError = item == null
+      _urlError = tooLong
+          ? t('This link is too long.', 'هذا الرابط طويل جدًا.')
+          : item == null
           ? t(
               'Enter a full link starting with https://',
               'أدخل رابطًا كاملًا يبدأ بـ https://',

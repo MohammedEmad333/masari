@@ -71,9 +71,9 @@ class _OracleAiPairingScreenState extends State<OracleAiPairingScreen> {
         children: [
           Text(
             tr(
-              'Enter the one-time code issued from your trusted Oracle server. '
+              'Enter the one-time code issued from your trusted Masari server. '
                   'The code expires after 10 minutes. Never share it.',
-              'أدخل رمز الربط الذي أصدرته من خادم Oracle الموثوق. '
+              'أدخل رمز الربط الذي أصدرته من خادم مساري الموثوق. '
                   'تنتهي صلاحيته بعد 10 دقائق. لا تشاركه مع أحد.',
             ),
           ),

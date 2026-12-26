@@ -13,20 +13,16 @@ class StudyInsights {
 
   static Map<DateTime, List<Deadline>> week(
     Iterable<Deadline> tasks,
-    DateTime anchor,
-  ) {
-    final start = DateTime(
-      anchor.year,
-      anchor.month,
-      anchor.day,
-    ).subtract(Duration(days: anchor.weekday - DateTime.monday));
-    return {
+    DateTime anchor, {
+    int firstWeekday = DateTime.monday,
+  }) {
+    // Calendar fields, not 24-hour steps, so clock changes cannot shift a day.
+    final first = anchor.day - (anchor.weekday - firstWeekday + 7) % 7;
+    final days = [
       for (var i = 0; i < 7; i++)
-        start.add(Duration(days: i)): forDay(
-          tasks,
-          start.add(Duration(days: i)),
-        ),
-    };
+        DateTime(anchor.year, anchor.month, first + i),
+    ];
+    return {for (final day in days) day: forDay(tasks, day)};
   }
 
   /// Conflicts are distinct tasks with matching due dates/times.
@@ -39,8 +35,17 @@ class StudyInsights {
       ..sort((a, b) => a.first.due.compareTo(b.first.due));
   }
 
+  /// Older tasks are kept as history: Moodle does not say whether they were
+  /// submitted, so they stop counting as overdue after a week.
+  static bool isHistory(Deadline task, DateTime now) =>
+      task.due.isBefore(now.subtract(const Duration(days: 7)));
+
+  static List<Deadline> overdue(Iterable<Deadline> tasks, DateTime now) => tasks
+      .where((task) => task.due.isBefore(now) && !isHistory(task, now))
+      .toList();
+
   static int overdueCount(Iterable<Deadline> tasks, DateTime now) =>
-      tasks.where((task) => task.due.isBefore(now)).length;
+      overdue(tasks, now).length;
 
   static int dueSoonCount(
     Iterable<Deadline> tasks,

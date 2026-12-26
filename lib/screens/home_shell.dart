@@ -23,6 +23,8 @@ import '../services/deadline_filters.dart';
 import '../services/calendar_agenda.dart';
 import '../services/manual_task_form.dart';
 import '../services/study_insights.dart';
+import '../services/pomodoro_clock.dart';
+import '../services/pomodoro_session.dart';
 import 'pomodoro_dialog.dart';
 import 'moodle_calendar_browser.dart';
 import '../services/localized_text.dart';
@@ -57,6 +59,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     widget.controller.addListener(_onDataChanged);
     unawaited(_oracleAutoSync.initialize());
+    unawaited(PomodoroSession.instance.restore());
   }
 
   void _onDataChanged() => unawaited(_oracleAutoSync.checkForChanges());
@@ -105,30 +108,37 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       t('More', 'المزيد'),
     ];
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(titles[_index]),
-        actions: [
-          IconButton(
-            tooltip: t('Sync now', 'مزامنة الآن'),
-            onPressed: controller.busy || !_canSync ? null : _sync,
-            icon: controller.busy
-                ? const SizedBox.square(
-                    dimension: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.sync_rounded),
-          ),
-        ],
-      ),
-      body: IndexedStack(
-        index: _index,
-        children: [_home(), _tasks(), _schedule(), _courses(), _settings()],
-      ),
-      bottomNavigationBar: MasariPrimaryNavigation(
-        selectedIndex: _index,
-        onDestinationSelected: (value) => setState(() => _index = value),
-        arabic: _ar,
+    // Android's back button returns to Home before it leaves the app.
+    return PopScope(
+      canPop: _index == MasariTab.home.index,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) setState(() => _index = MasariTab.home.index);
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(titles[_index]),
+          actions: [
+            IconButton(
+              tooltip: t('Sync now', 'مزامنة الآن'),
+              onPressed: controller.busy || !_canSync ? null : _sync,
+              icon: controller.busy
+                  ? const SizedBox.square(
+                      dimension: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.sync_rounded),
+            ),
+          ],
+        ),
+        body: IndexedStack(
+          index: _index,
+          children: [_home(), _tasks(), _schedule(), _courses(), _settings()],
+        ),
+        bottomNavigationBar: MasariPrimaryNavigation(
+          selectedIndex: _index,
+          onDestinationSelected: (value) => setState(() => _index = value),
+          arabic: _ar,
+        ),
       ),
     );
   }
@@ -159,6 +169,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       MaterialPageRoute<void>(
         builder: (_) => TaskPlansScreen(
           deadlines: widget.controller.allDeadlines,
+          completedIds: widget.controller.completedIds,
           arabic: _ar,
         ),
       ),
@@ -191,6 +202,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               ? _calendar()
               : _plan(),
         ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          child: _addTaskButton(),
+        ),
       ],
     );
   }
@@ -214,8 +229,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       );
     } else if (widget.controller.reminderSchedulingFailed) {
       message = t(
-        'Calendar updated, but reminders could not be scheduled. Use Repair reminders in Settings.',
-        'تم تحديث التقويم، لكن تعذّرت جدولة التنبيهات. استخدم إصلاح التنبيهات من الإعدادات.',
+        'Calendar updated, but reminders could not be scheduled. Use Repair reminders in More.',
+        'تم تحديث التقويم، لكن تعذّرت جدولة التنبيهات. استخدم إصلاح التنبيهات من صفحة المزيد.',
       );
     } else if (widget.controller.syncWarning != null) {
       message = t(
@@ -478,8 +493,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                               content: Text(
                                 widget.controller.reminderSchedulingFailed
                                     ? t(
-                                        'Task saved. Reminders need repair in Settings.',
-                                        'حُفظت المهمة، لكن التنبيهات بحاجة لإصلاح من الإعدادات.',
+                                        'Task saved. Use Repair reminders in More.',
+                                        'حُفظت المهمة. استخدم إصلاح التنبيهات من صفحة المزيد.',
                                       )
                                     : t('Task saved.', 'تم حفظ المهمة.'),
                               ),
@@ -521,16 +536,19 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final upcoming = active.where((d) => !d.isPast).toList();
     upcoming.sort((a, b) => a.due.compareTo(b.due));
     final next = upcoming.isEmpty ? null : upcoming.first;
-    final weekEnd = DateTime.now().add(const Duration(days: 7));
-    final weekCount = upcoming.where((d) => d.due.isBefore(weekEnd)).length;
-    final conflicts = StudyInsights.conflicts(active);
+    final conflicts = StudyInsights.conflicts(upcoming);
     final totalCount = controller.allDeadlines.length;
-    final doneCount = controller.completedDeadlines.length;
+    final done = [...controller.completedDeadlines]
+      ..sort((a, b) => b.due.compareTo(a.due));
     final now = DateTime.now();
-    final overdueCount = StudyInsights.overdueCount(active, now);
-    final dueSoonCount = StudyInsights.dueSoonCount(active, now);
+    final weekCount = StudyInsights.dueSoonCount(upcoming, now);
+    final dueToday = StudyInsights.forDay(upcoming, now);
+    final overdue = StudyInsights.overdue(active, now)
+      ..sort((a, b) => b.due.compareTo(a.due));
+    VoidCallback? list(String title, List<Deadline> items) =>
+        items.isEmpty ? null : () => _showCourse(title, items);
     final completionPercent =
-        (StudyInsights.completionRate(doneCount, totalCount) * 100).round();
+        (StudyInsights.completionRate(done.length, totalCount) * 100).round();
 
     return RefreshIndicator(
       onRefresh: () => controller.sync(),
@@ -578,6 +596,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             const SizedBox(height: 12),
             Card(
               child: ListTile(
+                onTap: _repairReminders,
                 leading: const Icon(Icons.notifications_off_outlined),
                 title: Text(
                   t(
@@ -586,10 +605,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                   ),
                 ),
                 subtitle: Text(
-                  t(
-                    'Open Settings and select Repair reminders.',
-                    'افتح الإعدادات واختر إصلاح التنبيهات.',
-                  ),
+                  t('Tap to repair reminders.', 'اضغط لإصلاح التنبيهات.'),
                 ),
               ),
             ),
@@ -623,9 +639,16 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           MasariStudyOverview(
             arabic: _ar,
             completionPercent: completionPercent,
-            dueSoonCount: dueSoonCount,
-            overdueCount: overdueCount,
+            dueTodayCount: dueToday.length,
+            overdueCount: overdue.length,
             conflictCount: conflicts.length,
+            onCompleted: list(t('Completed', 'المكتملة'), done),
+            onDueToday: list(t('Due today', 'مستحقة اليوم'), dueToday),
+            onOverdue: list(t('Overdue', 'مهام متأخرة'), overdue),
+            onConflicts: list(
+              t('Due at the same time', 'مستحقة في الوقت نفسه'),
+              [for (final group in conflicts) ...group],
+            ),
           ),
           const SizedBox(height: 12),
           ListTile(
@@ -657,17 +680,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     );
   }
 
-  Widget _addTaskIconButton() {
-    return Align(
-      alignment: AlignmentDirectional.centerStart,
-      child: IconButton.filled(
-        tooltip: t('Add task', 'إضافة مهمة'),
-        onPressed: _addManualTask,
-        icon: const Icon(Icons.add_task_rounded),
-      ),
-    );
-  }
-
   Widget _addTaskButton() {
     return SizedBox(
       width: double.infinity,
@@ -681,17 +693,35 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   Widget _plan() {
     final active = widget.controller.activeDeadlines;
+    final now = DateTime.now();
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
         _section(t('Weekly study plan', 'خطة المذاكرة الأسبوعية'), ''),
         const SizedBox(height: 8),
-        ...StudyInsights.week(active, DateTime.now()).entries.map((entry) {
+        ...StudyInsights.week(
+          active,
+          now,
+          firstWeekday: _firstWeekday(arabic: _ar),
+        ).entries.map((entry) {
           final day = entry.key;
           final tasks = entry.value;
+          final isToday = _sameDay(day, now);
           return ListTile(
-            leading: const Icon(Icons.calendar_view_week_rounded),
-            title: Text(DateFormat.EEEE(_localeName).format(day)),
+            leading: Icon(
+              isToday ? Icons.today_rounded : Icons.calendar_today_outlined,
+            ),
+            selected: isToday,
+            title: Text(
+              DateFormat(
+                _ar ? 'EEEE، d MMMM' : 'EEEE, MMM d',
+                _localeName,
+              ).format(day),
+            ),
+            onTap: () => setState(() {
+              _selectedDate = day;
+              _scheduleView = MasariScheduleView.calendar;
+            }),
             subtitle: Text(
               tasks.isEmpty
                   ? t('No tasks', 'لا توجد مهام')
@@ -709,10 +739,22 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             builder: (_) => PomodoroDialog(arabic: _ar),
           ),
           icon: const Icon(Icons.timer_outlined),
-          label: Text(t('Pomodoro focus timer', 'مؤقت بومودورو')),
+          label: ListenableBuilder(
+            listenable: PomodoroSession.instance,
+            builder: (context, _) {
+              final timer = PomodoroSession.instance;
+              if (!timer.running) {
+                return Text(t('Pomodoro focus timer', 'مؤقت بومودورو'));
+              }
+              final left = PomodoroClock.display(timer.left);
+              return Text(
+                timer.onBreak
+                    ? t('Break: $left', 'استراحة: $left')
+                    : t('Focus: $left', 'تركيز: $left'),
+              );
+            },
+          ),
         ),
-        const SizedBox(height: 8),
-        _addTaskIconButton(),
       ],
     );
   }
@@ -736,24 +778,24 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       course: selectedCourse,
     );
     final hasFilters = _searchQuery.trim().isNotEmpty || selectedCourse != null;
-    final today = deadlines
-        .where((d) => _sameDay(d.due, DateTime.now()))
-        .toList();
-    final archiveCutoff = DateTime.now().subtract(const Duration(days: 7));
-    final overdue = deadlines
-        .where((d) => d.isPast && !d.due.isBefore(archiveCutoff))
-        .toList();
+    // Each task appears once: overdue, today or later.
+    final now = DateTime.now();
+    final overdue = StudyInsights.overdue(deadlines, now);
     final historical =
-        deadlines.where((d) => d.due.isBefore(archiveCutoff)).toList()
+        deadlines.where((d) => StudyInsights.isHistory(d, now)).toList()
           ..sort((a, b) => b.due.compareTo(a.due));
-    final upcoming = deadlines.where((d) => !d.isPast).toList();
-    upcoming.sort((a, b) => a.due.compareTo(b.due));
+    final ahead = deadlines.where((d) => !d.due.isBefore(now)).toList();
+    final today = StudyInsights.forDay(ahead, now);
+    final upcoming = ahead.where((d) => !_sameDay(d.due, now)).toList()
+      ..sort((a, b) => a.due.compareTo(b.due));
     final list = ListView(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
         _section(t('My tasks today', 'مهامي اليوم'), '${today.length}'),
         const SizedBox(height: 8),
+        if (today.isEmpty)
+          Text(t('Nothing left for today.', 'لا شيء متبقٍ لليوم.')),
         ...today.map(_deadlineCard),
         const SizedBox(height: 16),
         TextField(
@@ -847,6 +889,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             Icons.task_alt_rounded,
             hasFilters
                 ? t('No matching upcoming tasks', 'لا توجد مهام قادمة مطابقة')
+                : today.isNotEmpty
+                ? t('Nothing due after today', 'لا مواعيد بعد اليوم')
                 : t('You are all caught up', 'لا توجد مواعيد قادمة'),
             hasFilters
                 ? t(
@@ -1132,6 +1176,35 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _removeCalendarSource(String url) async {
+    final name =
+        widget.controller.calendarLabels[url] ??
+        t('Moodle calendar', 'تقويم Moodle');
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(t('Remove calendar?', 'حذف التقويم؟')),
+        content: Text(
+          t(
+            '"$name" and its deadlines will be removed from this app. You can add its link again later.',
+            'سيُحذف "$name" ومواعيده من التطبيق. يمكنك إضافة رابطه مجددًا لاحقًا.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: Text(t('Cancel', 'إلغاء')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(t('Remove', 'حذف')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) await widget.controller.removeCalendarSource(url);
+  }
+
   Future<void> _addCalendarSource() async {
     final field = TextEditingController();
     try {
@@ -1308,6 +1381,42 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         ),
         const SizedBox(height: 12),
         _settingsCard(
+          t('Appearance', 'المظهر'),
+          DropdownButtonFormField<ThemeMode>(
+            initialValue: controller.themeMode,
+            decoration: InputDecoration(labelText: t('Theme', 'السمة')),
+            items: ThemeMode.values
+                .map(
+                  (mode) => DropdownMenuItem(
+                    value: mode,
+                    child: Text(switch (mode) {
+                      ThemeMode.system => t('System', 'النظام'),
+                      ThemeMode.light => t('Light', 'فاتح'),
+                      ThemeMode.dark => t('Dark', 'داكن'),
+                    }),
+                  ),
+                )
+                .toList(),
+            onChanged: (value) {
+              if (value != null) controller.setThemeMode(value);
+            },
+          ),
+        ),
+        const SizedBox(height: 12),
+        _settingsCard(
+          t('Language', 'اللغة'),
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'en', label: Text('English')),
+              ButtonSegment(value: 'ar', label: Text('العربية')),
+            ],
+            selected: {controller.locale.languageCode},
+            onSelectionChanged: (value) =>
+                controller.setLocale(Locale(value.first)),
+          ),
+        ),
+        const SizedBox(height: 12),
+        _settingsCard(
           t('Moodle calendar', 'تقويم Moodle'),
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1367,7 +1476,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                       IconButton(
                         tooltip: t('Remove calendar', 'حذف التقويم'),
                         icon: const Icon(Icons.delete_outline),
-                        onPressed: () => controller.removeCalendarSource(url),
+                        onPressed: () => _removeCalendarSource(url),
                       ),
                     ],
                   ),
@@ -1401,42 +1510,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           ),
         ),
         const SizedBox(height: 12),
-        _settingsCard(
-          t('Appearance', 'المظهر'),
-          DropdownButtonFormField<ThemeMode>(
-            initialValue: controller.themeMode,
-            decoration: InputDecoration(labelText: t('Theme', 'السمة')),
-            items: ThemeMode.values
-                .map(
-                  (mode) => DropdownMenuItem(
-                    value: mode,
-                    child: Text(switch (mode) {
-                      ThemeMode.system => t('System', 'النظام'),
-                      ThemeMode.light => t('Light', 'فاتح'),
-                      ThemeMode.dark => t('Dark', 'داكن'),
-                    }),
-                  ),
-                )
-                .toList(),
-            onChanged: (value) {
-              if (value != null) controller.setThemeMode(value);
-            },
-          ),
-        ),
-        const SizedBox(height: 12),
-        _settingsCard(
-          t('Language', 'اللغة'),
-          SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'en', label: Text('English')),
-              ButtonSegment(value: 'ar', label: Text('العربية')),
-            ],
-            selected: {controller.locale.languageCode},
-            onSelectionChanged: (value) =>
-                controller.setLocale(Locale(value.first)),
-          ),
-        ),
-        const SizedBox(height: 12),
         Card(
           child: Column(
             children: [
@@ -1464,17 +1537,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 subtitle: Text(_lastSyncText()),
                 onTap: controller.busy || !_canSync ? null : _sync,
               ),
-              const Divider(height: 1),
-              ListTile(
-                leading: const Icon(Icons.lock_outline_rounded),
-                title: Text(t('Private calendar URL', 'رابط التقويم الخاص')),
-                subtitle: Text(
-                  t(
-                    'Stored in secure device storage',
-                    'محفوظ في التخزين الآمن للجهاز',
-                  ),
-                ),
-              ),
             ],
           ),
         ),
@@ -1496,6 +1558,18 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final color = _urgency(deadline);
     final course = _displayCourse(deadline.course);
     final priority = _priorityText(deadline);
+    // ListTile limits the height at its end, which would cut off large text.
+    final largeText = MediaQuery.textScalerOf(context).scale(10) > 13;
+    final timeLeft = Text(
+      completed ? t('Done', 'مكتملة') : _remainingText(deadline),
+      textAlign: largeText ? TextAlign.start : TextAlign.center,
+      style: TextStyle(
+        color: completed
+            ? Theme.of(context).colorScheme.onSurfaceVariant
+            : color,
+        fontWeight: FontWeight.w800,
+      ),
+    );
     return Padding(
       padding: const EdgeInsets.only(bottom: MasariSpacing.sm),
       child: Card(
@@ -1506,7 +1580,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           ),
           leading: Icon(
             completed ? Icons.check_circle_rounded : Icons.schedule_rounded,
-            color: completed ? Colors.green : color,
+            color: !completed
+                ? color
+                : Theme.of(context).brightness == Brightness.dark
+                ? MasariColors.doneDark
+                : MasariColors.doneLight,
           ),
           title: Text(
             deadline.title,
@@ -1526,6 +1604,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                   Text(course, maxLines: 1, overflow: TextOverflow.ellipsis),
                 const SizedBox(height: 2),
                 Text(_formatDue(deadline.due)),
+                if (largeText) timeLeft,
                 if (priority != null) ...[
                   const SizedBox(height: 2),
                   _priorityLabel(deadline, priority),
@@ -1534,21 +1613,14 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             ),
           ),
           // Long Arabic durations wrap instead of squeezing the title.
-          trailing: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: MediaQuery.sizeOf(context).width * .26,
-            ),
-            child: Text(
-              completed ? t('Done', 'مكتملة') : _remainingText(deadline),
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: completed
-                    ? Theme.of(context).colorScheme.onSurfaceVariant
-                    : color,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ),
+          trailing: largeText
+              ? null
+              : ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: MediaQuery.sizeOf(context).width * .26,
+                  ),
+                  child: timeLeft,
+                ),
           onTap: () => _showDeadline(deadline),
         ),
       ),
@@ -1685,9 +1757,18 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   Color _urgency(Deadline deadline) {
     final hours = deadline.hoursRemaining;
-    if (hours < 24) return Colors.red;
-    if (hours < 72) return Colors.orange;
-    if (hours < 168) return Colors.amber.shade800;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    if (hours < 24) {
+      return dark ? MasariColors.dueTodayDark : MasariColors.dueTodayLight;
+    }
+    if (hours < 72) {
+      return dark ? MasariColors.dueSoonDark : MasariColors.dueSoonLight;
+    }
+    if (hours < 168) {
+      return dark
+          ? MasariColors.dueThisWeekDark
+          : MasariColors.dueThisWeekLight;
+    }
     return Theme.of(context).colorScheme.primary;
   }
 
@@ -2144,6 +2225,27 @@ class _SetupState extends State<_Setup> {
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
           ],
+          const SizedBox(height: 14),
+          FilledButton.icon(
+            onPressed: widget.controller.busy
+                ? null
+                : () async {
+                    final ok = await widget.controller.connect(_url.text);
+                    if (!context.mounted) return;
+                    if (ok) {
+                      Navigator.of(context).pop();
+                    } else {
+                      setState(() {});
+                    }
+                  },
+            icon: widget.controller.busy
+                ? const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.lock_open_rounded),
+            label: Text(t('Connect this link', 'ربط هذا الرابط')),
+          ),
           const SizedBox(height: 24),
           Text(
             t(
@@ -2175,27 +2277,6 @@ class _SetupState extends State<_Setup> {
                 'تسجيل الدخول وجلب رابط التقويم',
               ),
             ),
-          ),
-          const SizedBox(height: 14),
-          FilledButton.icon(
-            onPressed: widget.controller.busy
-                ? null
-                : () async {
-                    final ok = await widget.controller.connect(_url.text);
-                    if (!context.mounted) return;
-                    if (ok) {
-                      Navigator.of(context).pop();
-                    } else {
-                      setState(() {});
-                    }
-                  },
-            icon: widget.controller.busy
-                ? const SizedBox.square(
-                    dimension: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.lock_open_rounded),
-            label: Text(t('Connect securely', 'اتصال آمن')),
           ),
           const SizedBox(height: 18),
           OutlinedButton.icon(
@@ -2317,6 +2398,10 @@ class _HeroCard extends StatelessWidget {
   }
 }
 
+/// Calendar and Week start on the same day.
+int _firstWeekday({required bool arabic}) =>
+    arabic ? DateTime.saturday : DateTime.sunday;
+
 class _DeadlineCalendar extends StatelessWidget {
   const _DeadlineCalendar({
     required this.selectedDate,
@@ -2341,9 +2426,8 @@ class _DeadlineCalendar extends StatelessWidget {
       selectedDate.month + 1,
       0,
     ).day;
-    final offset = isArabic
-        ? (monthStart.weekday + 1) % 7
-        : monthStart.weekday % 7;
+    final offset =
+        (monthStart.weekday - _firstWeekday(arabic: isArabic) + 7) % 7;
     final cellCount = ((offset + daysInMonth + 6) ~/ 7) * 7;
     final weekdays = isArabic
         ? const ['سبت', 'أحد', 'اثن', 'ثلا', 'أرب', 'خمي', 'جمع']

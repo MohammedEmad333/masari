@@ -11,6 +11,16 @@ abstract final class MasariColors {
   static const canvasDark = Color(0xFF0C1628);
   static const surfaceDark = Color(0xFF172B45);
   static const primaryDark = Color(0xFF8DBBFF);
+
+  // Deadline text colours, readable on the card surface of each theme.
+  static const dueTodayLight = Color(0xFFB3261E);
+  static const dueTodayDark = Color(0xFFFFB4AB);
+  static const dueSoonLight = Color(0xFF9A4B00);
+  static const dueSoonDark = Color(0xFFFFB77C);
+  static const dueThisWeekLight = Color(0xFF755B00);
+  static const dueThisWeekDark = Color(0xFFF1D06B);
+  static const doneLight = Color(0xFF2E7D32);
+  static const doneDark = Color(0xFF8BD58E);
 }
 
 abstract final class MasariSpacing {

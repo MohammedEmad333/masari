@@ -52,7 +52,7 @@ tombstone. There is no automatic expiry.
 Automated Flutter, proxy and PostgreSQL checks passed for the recorded
 candidate. Real-device sign-in, offline recovery, cross-device pagination and
 synchronization, account switching and deletion checks are still required.
-Record the results in the [v2.4.5 QA checklist](release-qa-v2.4.5.md).
+Record the results in the [v2.4.6 QA record](release-qa-v2.4.6.md).
 
 ## Server behavior
 

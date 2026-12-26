@@ -1,8 +1,8 @@
 # Release QA: Masari v2.4.5 (build 30)
 
 > Status: published on GitHub as [v2.4.5](https://github.com/MohammedEmad333/masari/releases/tag/v2.4.5) on 2026-12-25. Not uploaded
-> to Google Play by this release. No physical-device results or redeployment of
-> the updated servers are recorded here yet. See
+> to Google Play by this release. Superseded by [v2.4.6](release-qa-v2.4.6.md).
+> The servers were updated on 2026-12-26. The two-device acceptance is open. See
 > [Open after release](#open-after-release).
 
 ## Candidate
@@ -53,7 +53,24 @@ On the release commit in `main`, [Flutter CI](https://github.com/MohammedEmad333
 [AI Proxy CI](https://github.com/MohammedEmad333/masari/actions/runs/51851014933) and the
 [signed APK publisher](https://github.com/MohammedEmad333/masari/actions/runs/51851906690) passed.
 
-## Physical-device acceptance — no results recorded
+## Server update: 2026-12-26
+
+The owner deployed the Accounts API and the AI proxy from `bce184f`, the
+commit in `main` after PR #237. From the output the owner shared:
+
+- Both containers reported healthy.
+- The `write_ids` column needed for full restore detection exists.
+- Public health returned HTTP 200 for both. An unauthenticated unified-backup
+  request returned HTTP 401.
+- The AI proxy reported Groq as enabled.
+
+The owner then reported that account sync and the assistant worked in v2.4.5
+on one phone. The backup and rollback-image steps were reported done, but
+their output was not reviewed.
+
+## Physical-device acceptance
+
+Status: open. Only sync and an assistant question on one phone were reported.
 
 Use two physical Android devices and disposable Google accounts with
 synthetic Moodle data. Record actual results; do not mark these items passed
@@ -148,15 +165,12 @@ definition or retained rollback image.
   from the release page matched its checksum file.
 - The publisher checked the official signing certificate before building.
 
-Use this APK for device testing. Earlier QA artifacts are outdated.
+Use the [v2.4.6 APK](release-qa-v2.4.6.md#published-apk) for further testing.
 
 ## Open after release
 
-- Redeploy the Accounts API for deleted-account cleanup, write IDs and full
-  restore detection. Redeploy it and the AI proxy so that a PostgreSQL restart
-  no longer stops them. Confirm the retained rollback image first.
-- Until the Accounts API is updated, do not restore an older database.
-- Complete the physical-device acceptance above and record the results. Fixes
-  need a new version, because the publisher does not replace a release.
+- Done on 2026-12-26: the [server update](#server-update-2026-12-26).
+- Complete the physical-device acceptance above with the latest release and
+  record the results in [its QA record](release-qa-v2.4.6.md). Fixes need a new version, because the publisher does not replace a release.
 - Google Play AAB generation is a separate manually dispatched workflow and
   does not upload to Play Console. Use Internal Testing first.

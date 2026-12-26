@@ -42,11 +42,14 @@ document before using it to make a release or production decision.
 
 ## Current release QA
 
-- [v2.4.5 QA record](release-qa-v2.4.5.md): published build 30, unified cloud
-  backup/sync scope, exact-commit CI evidence and work open after release.
+- [v2.4.6 QA record](release-qa-v2.4.6.md): published build 31, CI evidence,
+  owner-reported phone results and work open after release.
 
 ## Historical QA records
 
+- [v2.4.5 QA record](release-qa-v2.4.5.md): published build 30, unified cloud
+  backup/sync scope, server update and restore drill. Its two-device
+  acceptance list is still the one to use.
 - [v2.4.4 QA record](release-qa-v2.4.4.md): signed Android candidate,
   CI, owner-reported device checks and production session evidence.
   Retained for traceability; it is not evidence for v2.4.5.

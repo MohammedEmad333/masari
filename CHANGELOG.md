@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.4.6
 
 - Scroll long task and course details, with Mark completed always visible, and show every task through Show all.
 - Show task priority on cards and details, and keep past and completed deadlines on their calendar day.
@@ -14,7 +14,7 @@
 - Move completed and older tasks into their own section in Task plans, and confirm before deleting steps or calendars.
 - Display tables and code in assistant answers, and keep the stars in expressions such as 2*3*4.
 - Explain study library errors by action, and keep copied files when a deletion could not be saved.
-- Add sign-in to Cloud backup, move language and theme up in More, and return to Home with the Android back button.
+- Add sign-in to Cloud backup, and return to Home with the Android back button.
 - Keep Add task fixed at the bottom of the Tasks tab.
 - Show your Google name, email and photo on the Masari account page. They stay on the device; if you are already signed in, sign out and in once to show them.
 - Hide task links that carry a token or password, and find the Moodle page in the task description when the calendar gives no link.

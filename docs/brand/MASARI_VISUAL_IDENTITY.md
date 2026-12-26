@@ -65,15 +65,13 @@ Primary buttons and icon targets should be at least **48 × 48 dp**. Support 320
 
 ## 6. Navigation information architecture | هيكلة التنقّل
 
-**Current production:** Home, Tasks, Study plan, Calendar, Courses, Settings (six bottom destinations).
+**Current production (five bottom destinations):**
 
-**Planned redesign (later PR, not Phase 1):**
-
-1. **الرئيسية / Home**: today overview, next deadline and focused shortcuts.
+1. **الرئيسية / Home**: weekly summary, the next three tasks and study insights.
 2. **المهام / Tasks**: upcoming, completed, course filters and manual task creation.
 3. **جدولي / My schedule**: unified calendar, weekly plan and Pomodoro.
 4. **المساقات / Courses**: Moodle courses and the local study library.
-5. **المزيد / More**: account, syncing, backup, settings and the opt-in assistant entry point.
+5. **المزيد / More**: account, syncing, backup, task plans, the opt-in assistant and the Settings page.
 
 Before changing navigation, map existing deep links, `IndexedStack` tab state, account screens, offline flows and the action that opens the assistant. Keep functionality discoverable, avoid destructive migrations and test back behavior.
 

@@ -1,11 +1,10 @@
 # Masari unified backup and production handoff
 
-Updated 2026-12-25. Android `2.4.5+30` was merged in
-[PR #234](https://github.com/MohammedEmad333/masari/pull/234) and published as
-[v2.4.5](https://github.com/MohammedEmad333/masari/releases/tag/v2.4.5) on GitHub. It was not uploaded to Play. It
-combines the unified backup work from PR #224 (closed as superseded) with
-conversation recovery and on-device dictation. The server redeployment and
-device acceptance below are not recorded as done.
+Updated 2026-12-26. The unified backup work shipped in v2.4.5
+([PR #234](https://github.com/MohammedEmad333/masari/pull/234)). The latest app
+release is [v2.4.6](https://github.com/MohammedEmad333/masari/releases/tag/v2.4.6),
+which needs no server change. Neither was uploaded to Play. The servers were
+updated on 2026-12-26. The two-device acceptance below is still open.
 
 Use this handoff to finish the rollout. It does not authorize a deploy. Exact server paths, recovery references, image details and backup
 locators belong in the private operations record, not GitHub or chat. Ask the
@@ -13,7 +12,7 @@ operator to verify those references before any approved production work.
 
 ## Use the published APK
 
-- Test with the APK from the [v2.4.5 release](https://github.com/MohammedEmad333/masari/releases/tag/v2.4.5). Earlier QA artifacts
+- Test with the APK from the [v2.4.6 release](https://github.com/MohammedEmad333/masari/releases/tag/v2.4.6). Earlier QA artifacts
   are outdated.
 - Install on clean or spare Android hardware. Do not overwrite an existing
   Play installation: Play's app-signing certificate may differ from the
@@ -25,6 +24,8 @@ operator to verify those references before any approved production work.
   schema and deployed the Accounts API with the master key mounted read-only.
   PostgreSQL and the AI proxy were not restarted. The dedicated staging setup
   was retired; there is no shared staging service.
+- On December 26 the Accounts API and the AI proxy were updated to `bce184f`.
+  See the [recorded result](release-qa-v2.4.5.md#server-update-2026-12-26).
 - The previously expected key was not recovered, and the pre-rollout
   inspection did not find deployed conversation tables. The newly provisioned
   key's independent protected recovery copy passed a byte-for-byte check.
@@ -52,14 +53,11 @@ encryption. AI conversations use a separate encrypted store. See the
    recovery. Use approved disposable accounts and synthetic data. Include
    English/Arabic and reminders, legacy backup compatibility, and separate
    AI conversation history. Record results against the
-   [v2.4.5 QA checklist](release-qa-v2.4.5.md).
-2. With separate authorization, deploy the updated Accounts API and AI proxy.
-   The app is already released. Both servers gain the fix for stopping when
-   PostgreSQL restarts. The Accounts API also adds deleted-account cleanup and
-   [restore detection](UNIFIED_BACKUP.md#restoring-an-older-server-backup).
-   The isolated [restore and rollback drill](release-qa-v2.4.5.md#local-restore-and-rollback-drill--2026-12-24)
-   ran on 2026-12-24 with synthetic data. Confirm that the retained production
-   rollback image matches the tested version. Do not restore over production,
-   rerun the live migration or inspect real user content.
+   [acceptance list](release-qa-v2.4.5.md#physical-device-acceptance).
+2. Before any later server deployment, get separate authorization and confirm
+   that the retained rollback images match the versions they replace. The
+   isolated [restore and rollback drill](release-qa-v2.4.5.md#local-restore-and-rollback-drill--2026-12-24)
+   used synthetic data. Do not restore over production, rerun the live
+   migration or inspect real user content.
 3. Keep ADR 0005 proposed until acceptance is complete. Play AAB generation is
    separate, manual and does not upload automatically.

@@ -1,8 +1,8 @@
 # Masari Unified Cloud Backup & Sync
 
 Released in the v2.4.5 app. See the
-[QA record](release-qa-v2.4.5.md#open-after-release) for the open server update
-and device acceptance. Local study features work without Google.
+[current QA record](release-qa-v2.4.6.md#open-after-release) for the open device
+acceptance. The matching server update was deployed on 2026-12-26. Local study features work without Google.
 Explicit Google sign-in starts sync. Opening the app, returning to it,
 edits after a short debounce, a foreground minute tick and Android's
 network-constrained periodic worker retry with cached Oracle credentials.

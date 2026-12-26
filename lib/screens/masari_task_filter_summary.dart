@@ -25,7 +25,9 @@ class MasariTaskFilterSummary extends StatelessWidget {
         children: [
           Expanded(
             child: Text(
-              arabic ? '$results نتائج مطابقة' : '$results matching tasks',
+              arabic
+                  ? 'المهام المطابقة: $results'
+                  : '$results matching task${results == 1 ? '' : 's'}',
               style: Theme.of(
                 context,
               ).textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),

@@ -198,6 +198,7 @@ class _TaskPlansScreenState extends State<TaskPlansScreen> {
     final steps = [...plan.steps]
       ..sort((a, b) => a.scheduledFor.compareTo(b.scheduledFor));
     return Card(
+      margin: const EdgeInsets.only(bottom: 8),
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(

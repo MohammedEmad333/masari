@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../theme/masari_components.dart';
 import '../theme/masari_theme.dart';
 
 /// Accessible agenda heading that fits small screens and large text scales.
@@ -39,7 +40,7 @@ class MasariAgendaDayHeader extends StatelessWidget {
               ),
             ),
             const SizedBox(width: MasariSpacing.sm),
-            Badge(label: Text('$eventCount')),
+            MasariCountBadge(count: '$eventCount'),
           ],
         ),
         if (!isToday)

@@ -1,8 +1,8 @@
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter/services.dart';
-import 'package:intl/date_symbol_data_local.dart';
 
 import '../models/deadline.dart';
+import 'localized_text.dart';
 import 'notification_text.dart';
 import 'reminder_policy.dart';
 import 'reminder_schedule_time.dart';
@@ -72,7 +72,7 @@ class NotificationService {
     Map<String, List<int>> taskReminderOffsets = const {},
     bool arabic = false,
   }) async {
-    await initializeDateFormatting('ar');
+    await prepareDateFormatting();
     await init(requestPermissions: false);
 
     final android = _plugin
@@ -214,7 +214,7 @@ class NotificationService {
   }
 
   static Future<void> showTest({bool arabic = false}) async {
-    await initializeDateFormatting('ar');
+    await prepareDateFormatting();
     await init(requestPermissions: true);
     if (await notificationsEnabled() == false) {
       throw StateError('Android notifications are disabled');

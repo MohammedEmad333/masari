@@ -25,6 +25,7 @@ import '../services/manual_task_form.dart';
 import '../services/study_insights.dart';
 import 'pomodoro_dialog.dart';
 import 'moodle_calendar_browser.dart';
+import '../services/localized_text.dart';
 import '../services/moodle_browser_login.dart';
 import '../services/moodle_task_link.dart';
 import 'local_courses_screen.dart';
@@ -78,6 +79,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   final _taskSearchController = TextEditingController();
   MasariScheduleView _scheduleView = MasariScheduleView.calendar;
   String _searchQuery = '';
+  final _expandedSections = <String>{};
   String? _selectedCourse;
   String _courseCalendarFilter = 'all';
   DateTime _selectedDate = DateTime.now();
@@ -555,18 +557,20 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             const SizedBox(height: 12),
           ],
           _HeroCard(
-            title: t(
-              '$weekCount deadlines this week',
-              '$weekCount مواعيد هذا الأسبوع',
-            ),
+            title: weekCount == 0
+                ? t('No deadlines this week', 'لا مواعيد هذا الأسبوع')
+                : t(
+                    '${CountNoun.deadline.text(weekCount, arabic: false)} this week',
+                    '${CountNoun.deadline.text(weekCount, arabic: true)} هذا الأسبوع',
+                  ),
             next: next,
             nextDueText: next == null ? null : _formatDue(next.due),
             nextRemainingText: next == null ? null : _remainingText(next),
             lastSyncText: controller.lastSync == null
                 ? null
                 : t(
-                    'Last synced ${DateFormat.jm('en').format(controller.lastSync!)}',
-                    'آخر مزامنة ${DateFormat.jm('ar').format(controller.lastSync!)}',
+                    'Last synced ${_syncTime(controller.lastSync!)}',
+                    'آخر مزامنة ${_syncTime(controller.lastSync!)}',
                   ),
             isArabic: _ar,
           ),
@@ -745,6 +749,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final upcoming = deadlines.where((d) => !d.isPast).toList();
     upcoming.sort((a, b) => a.due.compareTo(b.due));
     final list = ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
         _section(t('My tasks today', 'مهامي اليوم'), '${today.length}'),
@@ -807,9 +812,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           ),
         if (overdue.isNotEmpty) ...[
           const SizedBox(height: 18),
-          _section(t('Overdue', 'مهام متأخرة'), '${overdue.length}'),
+          _section(
+            t('Overdue', 'مهام متأخرة'),
+            '${overdue.length}',
+            alert: true,
+          ),
           const SizedBox(height: 8),
-          ...overdue.take(15).map(_deadlineCard),
+          ..._limitedCards('overdue', overdue, 15),
         ],
         if (historical.isNotEmpty) ...[
           const SizedBox(height: 18),
@@ -844,24 +853,33 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                     'Adjust your search or course filter.',
                     'عدّل البحث أو تصفية المساق.',
                   )
-                : t(
+                : _canSync
+                ? t(
                     'Pull down to sync your Moodle calendar.',
                     'اسحب للأسفل لمزامنة تقويم Moodle.',
+                  )
+                : t(
+                    'Add a task, or connect your Moodle calendar from Home.',
+                    'أضف مهمة، أو اربط تقويم Moodle من الرئيسية.',
                   ),
           )
         else
-          ...upcoming.take(15).map(_deadlineCard),
+          ..._limitedCards('upcoming', upcoming, 15),
         if (completed.isNotEmpty) ...[
           const SizedBox(height: 18),
           _section(t('Completed', 'المكتملة'), '${completed.length}'),
           const SizedBox(height: 8),
-          ...completed.take(5).map(_deadlineCard),
+          ..._limitedCards('completed', completed, 5),
         ],
       ],
     );
     return Column(
       children: [
-        Expanded(child: list),
+        Expanded(
+          child: _canSync
+              ? RefreshIndicator(onRefresh: _sync, child: list)
+              : list,
+        ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
           child: _addTaskButton(),
@@ -871,11 +889,14 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   }
 
   Widget _calendar() {
-    final active = widget.controller.activeDeadlines
-        .where((d) => !d.isPast)
-        .toList();
-    final items = deadlinesOnDay(active, _selectedDate);
-    final nextAfterSelected = nextDeadlineAfterDay(active, _selectedDate);
+    // Past and completed deadlines stay on their day; only the "next" hint is
+    // limited to work that is still ahead.
+    final all = widget.controller.allDeadlines;
+    final items = deadlinesOnDay(all, _selectedDate);
+    final nextAfterSelected = nextDeadlineAfterDay(
+      widget.controller.activeDeadlines.where((d) => !d.isPast),
+      _selectedDate,
+    );
     final now = DateTime.now();
     final isToday = _sameDay(_selectedDate, now);
 
@@ -888,7 +909,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 14),
             child: _DeadlineCalendar(
               selectedDate: _selectedDate,
-              deadlines: active,
+              deadlines: all,
               localeName: _localeName,
               onDateChanged: (value) => setState(() => _selectedDate = value),
             ),
@@ -1025,32 +1046,48 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           )
         else
           ...entries.map((entry) {
-            final next = entry.value.first;
-            return Card(
-              child: ListTile(
-                leading: CircleAvatar(
-                  child: Text(
-                    entry.key.isEmpty
-                        ? '?'
-                        : entry.key.substring(0, 1).toUpperCase(),
+            final upcoming = entry.value.where((d) => !d.isPast).toList()
+              ..sort((a, b) => a.due.compareTo(b.due));
+            final overdue = entry.value.where((d) => d.isPast).toList()
+              ..sort((a, b) => b.due.compareTo(a.due));
+            return Padding(
+              padding: const EdgeInsets.only(bottom: MasariSpacing.sm),
+              child: Card(
+                child: ListTile(
+                  leading: CircleAvatar(
+                    child: Text(
+                      entry.key.isEmpty
+                          ? '?'
+                          : entry.key.substring(0, 1).toUpperCase(),
+                    ),
                   ),
-                ),
-                title: Text(
-                  _displayCourse(entry.key),
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-                subtitle: Text(
-                  t(
-                    '${entry.value.length} upcoming • next ${_remainingText(next)}',
-                    '${entry.value.length} قادمة • التالي ${_remainingText(next)}',
+                  title: Text(
+                    _displayCourse(entry.key),
+                    style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
+                  subtitle: Text(
+                    [
+                      if (upcoming.isNotEmpty)
+                        t(
+                          '${upcoming.length} upcoming',
+                          'القادمة: ${upcoming.length}',
+                        ),
+                      if (overdue.isNotEmpty)
+                        t(
+                          '${overdue.length} overdue',
+                          'المتأخرة: ${overdue.length}',
+                        ),
+                      if (upcoming.isNotEmpty)
+                        t(
+                          'next: ${_remainingText(upcoming.first)}',
+                          'التالي: ${_remainingText(upcoming.first)}',
+                        ),
+                    ].join(' • '),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () =>
+                      _showCourse(entry.key, [...upcoming, ...overdue]),
                 ),
-                trailing: Icon(
-                  _ar
-                      ? Icons.chevron_left_rounded
-                      : Icons.chevron_right_rounded,
-                ),
-                onTap: () => _showCourse(entry.key, entry.value),
               ),
             );
           }),
@@ -1458,46 +1495,68 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     );
     final color = _urgency(deadline);
     final course = _displayCourse(deadline.course);
-    return Card(
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-        leading: Icon(
-          completed ? Icons.check_circle_rounded : Icons.schedule_rounded,
-          color: completed ? Colors.green : color,
-        ),
-        title: Text(
-          deadline.title,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontWeight: FontWeight.w700,
-            decoration: completed ? TextDecoration.lineThrough : null,
+    final priority = _priorityText(deadline);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: MasariSpacing.sm),
+      child: Card(
+        child: ListTile(
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 6,
           ),
-        ),
-        subtitle: Padding(
-          padding: const EdgeInsets.only(top: 5),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (course.isNotEmpty)
-                Text(course, maxLines: 1, overflow: TextOverflow.ellipsis),
-              const SizedBox(height: 2),
-              Text(_formatDue(deadline.due)),
-            ],
+          leading: Icon(
+            completed ? Icons.check_circle_rounded : Icons.schedule_rounded,
+            color: completed ? Colors.green : color,
           ),
+          title: Text(
+            deadline.title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              decoration: completed ? TextDecoration.lineThrough : null,
+            ),
+          ),
+          subtitle: Padding(
+            padding: const EdgeInsets.only(top: 5),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (course.isNotEmpty)
+                  Text(course, maxLines: 1, overflow: TextOverflow.ellipsis),
+                const SizedBox(height: 2),
+                Text(_formatDue(deadline.due)),
+                if (priority != null) ...[
+                  const SizedBox(height: 2),
+                  _priorityLabel(deadline, priority),
+                ],
+              ],
+            ),
+          ),
+          // Long Arabic durations wrap instead of squeezing the title.
+          trailing: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: MediaQuery.sizeOf(context).width * .26,
+            ),
+            child: Text(
+              completed ? t('Done', 'مكتملة') : _remainingText(deadline),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: completed
+                    ? Theme.of(context).colorScheme.onSurfaceVariant
+                    : color,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+          onTap: () => _showDeadline(deadline),
         ),
-        trailing: Text(
-          _remainingText(deadline),
-          textAlign: TextAlign.center,
-          style: TextStyle(color: color, fontWeight: FontWeight.w800),
-        ),
-        onTap: () => _showDeadline(deadline),
       ),
     );
   }
 
-  Widget _section(String title, String count) =>
-      MasariSectionHeader(title: title, count: count);
+  Widget _section(String title, String count, {bool alert = false}) =>
+      MasariSectionHeader(title: title, count: count, alert: alert);
 
   Widget _empty(IconData icon, String title, String subtitle) =>
       MasariEmptyState(icon: icon, title: title, description: subtitle);
@@ -1506,19 +1565,82 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       MasariSettingsSection(title: title, child: child);
 
   String _offsetLabel(int hours) {
-    if (hours % 24 == 0) {
-      final days = hours ~/ 24;
-      return t('$days day${days == 1 ? '' : 's'}', '$days يوم');
-    }
-    return t('$hours hour${hours == 1 ? '' : 's'}', '$hours ساعة');
+    return hours % 24 == 0
+        ? CountNoun.day.text(hours ~/ 24, arabic: _ar)
+        : CountNoun.hour.text(hours, arabic: _ar);
   }
 
   String _lastSyncText() {
     final value = widget.controller.lastSync;
     if (value == null) return t('Not synced yet', 'لم تتم المزامنة بعد');
     return t(
-      'Last sync: ${DateFormat.jm('en').format(value)}',
-      'آخر مزامنة: ${DateFormat.jm('ar').format(value)}',
+      'Last sync: ${_syncTime(value)}',
+      'آخر مزامنة: ${_syncTime(value)}',
+    );
+  }
+
+  /// The date is needed whenever the last sync was not today.
+  String _syncTime(DateTime value) {
+    final format = _sameDay(value, DateTime.now())
+        ? DateFormat.jm(_localeName)
+        : DateFormat(_ar ? 'd MMMM، h:mm a' : 'MMM d, h:mm a', _localeName);
+    return format.format(value);
+  }
+
+  String? _priorityText(Deadline deadline) => switch (deadline.priority) {
+    2 => t('High priority', 'أولوية عالية'),
+    >= 3 => t('Urgent', 'عاجلة'),
+    _ => null,
+  };
+
+  Widget _priorityLabel(Deadline deadline, String text) {
+    final scheme = Theme.of(context).colorScheme;
+    final color = deadline.priority >= 3 ? scheme.error : scheme.primary;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(Icons.flag_rounded, size: 16, color: color),
+        const SizedBox(width: 4),
+        Flexible(
+          child: Text(
+            text,
+            style: TextStyle(color: color, fontWeight: FontWeight.w700),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// A long section starts short, but every task stays reachable.
+  List<Widget> _limitedCards(String section, List<Deadline> items, int limit) {
+    final expanded = _expandedSections.contains(section);
+    return [
+      ...(expanded ? items : items.take(limit)).map(_deadlineCard),
+      if (items.length > limit)
+        TextButton(
+          onPressed: () => setState(
+            () => expanded
+                ? _expandedSections.remove(section)
+                : _expandedSections.add(section),
+          ),
+          child: Text(
+            expanded
+                ? t('Show fewer', 'عرض أقل')
+                : t('Show all ${items.length}', 'عرض الكل (${items.length})'),
+          ),
+        ),
+    ];
+  }
+
+  String _beforeText(int minutes) {
+    final (noun, count) = switch (minutes) {
+      _ when minutes % 1440 == 0 => (CountNoun.day, minutes ~/ 1440),
+      _ when minutes % 60 == 0 => (CountNoun.hour, minutes ~/ 60),
+      _ => (CountNoun.minute, minutes),
+    };
+    return t(
+      '${noun.text(count, arabic: false)} before',
+      'قبل ${noun.text(count, arabic: true, afterPreposition: true)}',
     );
   }
 
@@ -1540,14 +1662,18 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
     if (_ar) {
       if (days > 0) {
-        return hours > 0 ? 'متبقي $days يوم و$hours ساعة' : 'متبقي $days يوم';
+        final text = CountNoun.day.text(days, arabic: true);
+        return hours > 0
+            ? 'متبقي $text و${CountNoun.hour.text(hours, arabic: true)}'
+            : 'متبقي $text';
       }
       if (hours > 0) {
+        final text = CountNoun.hour.text(hours, arabic: true);
         return mins > 0
-            ? 'متبقي $hours ساعة و$mins دقيقة'
-            : 'متبقي $hours ساعة';
+            ? 'متبقي $text و${CountNoun.minute.text(mins, arabic: true)}'
+            : 'متبقي $text';
       }
-      return 'متبقي $mins دقيقة';
+      return 'متبقي ${CountNoun.minute.text(mins, arabic: true)}';
     }
 
     if (days > 0) return '${days}d${hours > 0 ? ' ${hours}h' : ''} left';
@@ -1570,206 +1696,227 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       (task) => task.stableKey == deadline.stableKey,
     );
     final link = MoodleTaskLink.resolve(deadline);
+    final priority = _priorityText(deadline);
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (context) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                deadline.title,
-                style: Theme.of(
-                  context,
-                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 10),
-              if (deadline.course.isNotEmpty)
-                Text(_displayCourse(deadline.course)),
-              Text(_formatDue(deadline.due)),
-              if (deadline.description.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                Text(deadline.description),
-              ],
-              if (link != null) ...[
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    final opened = await launchUrl(
-                      link,
-                      mode: LaunchMode.externalApplication,
-                    );
-                    if (!opened && context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            t(
-                              'Could not open Moodle link',
-                              'تعذر فتح رابط Moodle',
-                            ),
-                          ),
+      useSafeArea: true,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          deadline.title,
+                          style: Theme.of(context).textTheme.titleLarge
+                              ?.copyWith(fontWeight: FontWeight.w800),
                         ),
-                      );
-                    }
-                  },
-                  icon: const Icon(Icons.open_in_new_rounded),
-                  label: Text(t('Open in Moodle', 'افتح في Moodle')),
-                ),
-                const SizedBox(height: 6),
-                TextButton.icon(
-                  onPressed: () async {
-                    await Clipboard.setData(ClipboardData(text: '$link'));
-                    if (!context.mounted) return;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(t('Link copied', 'تم نسخ الرابط')),
-                      ),
-                    );
-                  },
-                  icon: const Icon(Icons.copy_rounded),
-                  label: Text(t('Copy link', 'نسخ الرابط')),
-                ),
-                const SizedBox(height: 10),
-                Directionality(
-                  textDirection: ui.TextDirection.ltr,
-                  child: SelectableText('$link'),
-                ),
-              ],
-              const SizedBox(height: 12),
-              if (isManual) ...[
-                Text(
-                  t('Reminder', 'التذكير'),
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                Text(
-                  deadline.reminderMinutesBefore == null
-                      ? t('Default reminders', 'التذكيرات الافتراضية')
-                      : deadline.reminderMinutesBefore == -1
-                      ? t('No notifications', 'بدون إشعارات')
-                      : deadline.reminderMinutesBefore! < 60
-                      ? t(
-                          '${deadline.reminderMinutesBefore} minutes before',
-                          'قبل ${deadline.reminderMinutesBefore} دقيقة',
-                        )
-                      : t(
-                          '${deadline.reminderMinutesBefore! ~/ 60} hours before',
-                          'قبل ${deadline.reminderMinutesBefore! ~/ 60} ساعة',
-                        ),
-                ),
-                const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  onPressed: () {
-                    Navigator.pop(context);
-                    if (mounted) _addManualTask(existing: deadline);
-                  },
-                  icon: const Icon(Icons.edit_outlined),
-                  label: Text(t('Edit task', 'تعديل المهمة')),
-                ),
-                TextButton.icon(
-                  onPressed: () async {
-                    Navigator.pop(context);
-                    if (!mounted) return;
-                    final confirmed = await showDialog<bool>(
-                      context: this.context,
-                      builder: (dialogContext) => AlertDialog(
-                        title: Text(t('Delete task?', 'حذف المهمة؟')),
-                        content: Text(
-                          t(
-                            'This task will be removed from this device.',
-                            'سيتم حذف هذه المهمة من الجهاز.',
+                        const SizedBox(height: 10),
+                        if (deadline.course.isNotEmpty)
+                          Text(_displayCourse(deadline.course)),
+                        Text(_formatDue(deadline.due)),
+                        if (priority != null) ...[
+                          const SizedBox(height: 4),
+                          _priorityLabel(deadline, priority),
+                        ],
+                        if (deadline.description.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          Text(deadline.description),
+                        ],
+                        if (link != null) ...[
+                          const SizedBox(height: 12),
+                          OutlinedButton.icon(
+                            onPressed: () async {
+                              final opened = await launchUrl(
+                                link,
+                                mode: LaunchMode.externalApplication,
+                              );
+                              if (!opened && context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      t(
+                                        'Could not open Moodle link',
+                                        'تعذر فتح رابط Moodle',
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }
+                            },
+                            icon: const Icon(Icons.open_in_new_rounded),
+                            label: Text(t('Open in Moodle', 'افتح في Moodle')),
                           ),
-                        ),
-                        actions: [
-                          TextButton(
-                            onPressed: () =>
-                                Navigator.pop(dialogContext, false),
-                            child: Text(t('Cancel', 'إلغاء')),
+                          const SizedBox(height: 6),
+                          TextButton.icon(
+                            onPressed: () async {
+                              await Clipboard.setData(
+                                ClipboardData(text: '$link'),
+                              );
+                              if (!context.mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    t('Link copied', 'تم نسخ الرابط'),
+                                  ),
+                                ),
+                              );
+                            },
+                            icon: const Icon(Icons.copy_rounded),
+                            label: Text(t('Copy link', 'نسخ الرابط')),
                           ),
-                          TextButton(
-                            onPressed: () => Navigator.pop(dialogContext, true),
-                            child: Text(t('Delete', 'حذف')),
+                          const SizedBox(height: 10),
+                          Directionality(
+                            textDirection: ui.TextDirection.ltr,
+                            child: SelectableText('$link'),
                           ),
                         ],
-                      ),
-                    );
-                    if (confirmed == true) {
-                      await widget.controller.deleteManualDeadline(deadline);
-                    }
-                  },
-                  icon: const Icon(Icons.delete_outline),
-                  label: Text(t('Delete task', 'حذف المهمة')),
+                        const SizedBox(height: 12),
+                        if (isManual) ...[
+                          Text(
+                            t('Reminder', 'التذكير'),
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          Text(
+                            deadline.reminderMinutesBefore == null
+                                ? t('Default reminders', 'التذكيرات الافتراضية')
+                                : deadline.reminderMinutesBefore == -1
+                                ? t('No notifications', 'بدون إشعارات')
+                                : _beforeText(deadline.reminderMinutesBefore!),
+                          ),
+                          const SizedBox(height: 12),
+                          OutlinedButton.icon(
+                            onPressed: () {
+                              Navigator.pop(context);
+                              if (mounted) _addManualTask(existing: deadline);
+                            },
+                            icon: const Icon(Icons.edit_outlined),
+                            label: Text(t('Edit task', 'تعديل المهمة')),
+                          ),
+                          TextButton.icon(
+                            onPressed: () async {
+                              Navigator.pop(context);
+                              if (!mounted) return;
+                              final confirmed = await showDialog<bool>(
+                                context: this.context,
+                                builder: (dialogContext) => AlertDialog(
+                                  title: Text(t('Delete task?', 'حذف المهمة؟')),
+                                  content: Text(
+                                    t(
+                                      'This task will be removed from this device.',
+                                      'سيتم حذف هذه المهمة من الجهاز.',
+                                    ),
+                                  ),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () =>
+                                          Navigator.pop(dialogContext, false),
+                                      child: Text(t('Cancel', 'إلغاء')),
+                                    ),
+                                    TextButton(
+                                      onPressed: () =>
+                                          Navigator.pop(dialogContext, true),
+                                      child: Text(t('Delete', 'حذف')),
+                                    ),
+                                  ],
+                                ),
+                              );
+                              if (confirmed == true) {
+                                await widget.controller.deleteManualDeadline(
+                                  deadline,
+                                );
+                              }
+                            },
+                            icon: const Icon(Icons.delete_outline),
+                            label: Text(t('Delete task', 'حذف المهمة')),
+                          ),
+                        ] else ...[
+                          Text(t('Task reminders', 'تذكيرات المهمة')),
+                          Wrap(
+                            spacing: 8,
+                            children: [1, 6, 24, 48, 72].map((hours) {
+                              final specific = widget
+                                  .controller
+                                  .taskReminderOffsets[deadline.stableKey];
+                              final selected =
+                                  (specific ??
+                                          widget.controller.reminderOffsets)
+                                      .contains(hours);
+                              return FilterChip(
+                                label: Text(_offsetLabel(hours)),
+                                selected: selected,
+                                onSelected: (checked) async {
+                                  final values = [
+                                    ...(specific ??
+                                        widget.controller.reminderOffsets),
+                                  ];
+                                  if (checked) {
+                                    values.add(hours);
+                                  } else {
+                                    values.remove(hours);
+                                  }
+                                  await widget.controller
+                                      .setTaskReminderOffsets(deadline, values);
+                                  if (context.mounted) update(() {});
+                                },
+                              );
+                            }).toList(),
+                          ),
+                          TextButton(
+                            onPressed: () async {
+                              await widget.controller.setTaskReminderOffsets(
+                                deadline,
+                                null,
+                              );
+                              if (context.mounted) update(() {});
+                            },
+                            child: Text(
+                              t(
+                                'Use global reminders',
+                                'استخدام التذكيرات العامة',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
                 ),
-              ] else ...[
-                Text(t('Task reminders', 'تذكيرات المهمة')),
-                Wrap(
-                  spacing: 8,
-                  children: [1, 6, 24, 48, 72].map((hours) {
-                    final specific = widget
-                        .controller
-                        .taskReminderOffsets[deadline.stableKey];
-                    final selected =
-                        (specific ?? widget.controller.reminderOffsets)
-                            .contains(hours);
-                    return FilterChip(
-                      label: Text(_offsetLabel(hours)),
-                      selected: selected,
-                      onSelected: (checked) async {
-                        final values = [
-                          ...(specific ?? widget.controller.reminderOffsets),
-                        ];
-                        if (checked) {
-                          values.add(hours);
-                        } else {
-                          values.remove(hours);
-                        }
-                        await widget.controller.setTaskReminderOffsets(
-                          deadline,
-                          values,
-                        );
-                        if (context.mounted) Navigator.pop(context);
-                        if (mounted) _showDeadline(deadline);
-                      },
-                    );
-                  }).toList(),
-                ),
-                TextButton(
-                  onPressed: () async {
-                    await widget.controller.setTaskReminderOffsets(
-                      deadline,
-                      null,
-                    );
-                    if (context.mounted) Navigator.pop(context);
-                    if (mounted) _showDeadline(deadline);
-                  },
-                  child: Text(
-                    t('Use global reminders', 'استخدام التذكيرات العامة'),
+                const SizedBox(height: 18),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: () async {
+                      await widget.controller.toggleCompleted(deadline);
+                      if (context.mounted) Navigator.pop(context);
+                    },
+                    icon: Icon(
+                      widget.controller.completedIds.contains(
+                            deadline.stableKey,
+                          )
+                          ? Icons.undo_rounded
+                          : Icons.check_rounded,
+                    ),
+                    label: Text(
+                      widget.controller.completedIds.contains(
+                            deadline.stableKey,
+                          )
+                          ? t('Mark active', 'إرجاعه نشطًا')
+                          : t('Mark completed', 'تحديد كمكتمل'),
+                    ),
                   ),
                 ),
               ],
-              const SizedBox(height: 18),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  onPressed: () async {
-                    await widget.controller.toggleCompleted(deadline);
-                    if (context.mounted) Navigator.pop(context);
-                  },
-                  icon: Icon(
-                    widget.controller.completedIds.contains(deadline.stableKey)
-                        ? Icons.undo_rounded
-                        : Icons.check_rounded,
-                  ),
-                  label: Text(
-                    widget.controller.completedIds.contains(deadline.stableKey)
-                        ? t('Mark active', 'إرجاعه نشطًا')
-                        : t('Mark completed', 'تحديد كمكتمل'),
-                  ),
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -1781,6 +1928,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (context) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
@@ -1795,7 +1943,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 10),
-              ...deadlines.take(8).map(_deadlineCard),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: deadlines.map(_deadlineCard).toList(),
+                ),
+              ),
             ],
           ),
         ),
@@ -2203,11 +2356,8 @@ class _DeadlineCalendar extends StatelessWidget {
             IconButton(
               tooltip: isArabic ? 'الشهر السابق' : 'Previous month',
               onPressed: () => _moveMonth(-1),
-              icon: Icon(
-                isArabic
-                    ? Icons.chevron_right_rounded
-                    : Icons.chevron_left_rounded,
-              ),
+              // Chevrons mirror themselves in right-to-left layouts.
+              icon: const Icon(Icons.chevron_left_rounded),
             ),
             Expanded(
               child: Text(
@@ -2221,11 +2371,7 @@ class _DeadlineCalendar extends StatelessWidget {
             IconButton(
               tooltip: isArabic ? 'الشهر التالي' : 'Next month',
               onPressed: () => _moveMonth(1),
-              icon: Icon(
-                isArabic
-                    ? Icons.chevron_left_rounded
-                    : Icons.chevron_right_rounded,
-              ),
+              icon: const Icon(Icons.chevron_right_rounded),
             ),
           ],
         ),

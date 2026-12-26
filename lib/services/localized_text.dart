@@ -1,0 +1,55 @@
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:intl/intl.dart';
+
+/// Loads date names and keeps Arabic dates on the same digits (0-9) as every
+/// other number in the app. Each isolate must call this before formatting.
+Future<void> prepareDateFormatting() async {
+  await initializeDateFormatting();
+  DateFormat.useNativeDigitsByDefaultFor('ar', false);
+}
+
+/// Counted nouns with correct English and Arabic number agreement.
+enum CountNoun {
+  day('day', 'يوم', 'يوم واحد', 'يومان', 'أيام', 'يومًا'),
+  hour('hour', 'ساعة', 'ساعة واحدة', 'ساعتان', 'ساعات', 'ساعة'),
+  minute('minute', 'دقيقة', 'دقيقة واحدة', 'دقيقتان', 'دقائق', 'دقيقة'),
+  deadline('deadline', 'موعد', 'موعد واحد', 'موعدان', 'مواعيد', 'موعدًا'),
+  chapter('chapter', 'فصل', 'فصل واحد', 'فصلان', 'فصول', 'فصلًا'),
+  material('material', 'مادة', 'مادة واحدة', 'مادتان', 'مواد', 'مادة'),
+  file('file', 'ملف', 'ملف واحد', 'ملفان', 'ملفات', 'ملفًا'),
+  link('link', 'رابط', 'رابط واحد', 'رابطان', 'روابط', 'رابطًا');
+
+  const CountNoun(
+    this._english,
+    this._arabic,
+    this._arabicOne,
+    this._arabicTwo,
+    this._arabicFew,
+    this._arabicMany,
+  );
+
+  final String _english;
+  final String _arabic;
+  final String _arabicOne;
+  final String _arabicTwo;
+  final String _arabicFew;
+  final String _arabicMany;
+
+  /// Set [afterPreposition] for phrases such as "قبل يومين".
+  String text(
+    int count, {
+    required bool arabic,
+    bool afterPreposition = false,
+  }) {
+    if (!arabic) return '$count $_english${count == 1 ? '' : 's'}';
+    if (count == 1) return _arabicOne;
+    if (count == 2) {
+      return afterPreposition
+          ? '${_arabicTwo.substring(0, _arabicTwo.length - 2)}ين'
+          : _arabicTwo;
+    }
+    final rest = count % 100;
+    if (count == 0 || (rest >= 3 && rest <= 10)) return '$count $_arabicFew';
+    return '$count ${rest >= 11 ? _arabicMany : _arabic}';
+  }
+}

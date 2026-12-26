@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Scroll long task and course details, with Mark completed always visible, and show every task through Show all.
+- Show task priority on cards and details, and keep past and completed deadlines on their calendar day.
+- Separate upcoming from overdue tasks in Courses, and add the date to the last sync when it was not today.
+- Add study library links of any length in one dialog that explains an invalid address, and fix the course QR dialog.
+- Add a back button to the Study Assistant and pull-to-sync to Tasks.
+- Correct Arabic arrows, plurals and mixed digits; space out cards and keep red badges for overdue tasks.
 - Keep Add task fixed at the bottom of the Tasks tab.
 - Show your Google name, email and photo on the Masari account page. They stay on the device; if you are already signed in, sign out and in once to show them.
 - Hide task links that carry a token or password, and find the Moodle page in the task description when the calendar gives no link.

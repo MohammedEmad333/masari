@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
-import 'package:intl/date_symbol_data_local.dart';
 
 import 'app_controller.dart';
 import 'screens/home_shell.dart';
@@ -11,6 +10,7 @@ import 'screens/local_courses_screen.dart';
 import 'theme/masari_theme.dart';
 import 'services/background_sync_service.dart';
 import 'services/calendar_repository.dart';
+import 'services/localized_text.dart';
 import 'services/notification_service.dart';
 import 'services/unified_workspace.dart';
 
@@ -62,7 +62,7 @@ Future<void> _consumePendingCourseLink(AppController controller) async {
 Future<void> _bootstrap(AppController controller) async {
   controller.clearStartupError();
   try {
-    await initializeDateFormatting();
+    await prepareDateFormatting();
     await UnifiedWorkspace.prepareStartup();
     await controller.initialize();
   } catch (error) {

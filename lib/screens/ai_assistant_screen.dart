@@ -1169,15 +1169,17 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
         if (open) _cancelDictation();
       },
       appBar: AppBar(
-        leading: Builder(
-          builder: (context) => IconButton(
-            tooltip: t('Chats', 'الدردشات'),
-            icon: const Icon(Icons.menu),
-            onPressed: () => Scaffold.of(context).openDrawer(),
-          ),
-        ),
+        automaticallyImplyLeading: false,
+        leading: Navigator.canPop(context) ? const BackButton() : null,
         title: Text(t('Study assistant', 'المساعد الدراسي')),
         actions: [
+          Builder(
+            builder: (context) => IconButton(
+              tooltip: t('Chats', 'الدردشات'),
+              icon: const Icon(Icons.forum_outlined),
+              onPressed: () => Scaffold.of(context).openDrawer(),
+            ),
+          ),
           IconButton(
             tooltip: t('New chat', 'دردشة جديدة'),
             onPressed: _loading || _historyBusy ? null : _newConversation,

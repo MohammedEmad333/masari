@@ -93,6 +93,7 @@ void main() {
       ),
     );
     expect(find.byIcon(Icons.today_outlined), findsNothing);
-    expect(find.text('0'), findsOneWidget);
+    // A zero count is not shown as a badge.
+    expect(find.text('0'), findsNothing);
   });
 }

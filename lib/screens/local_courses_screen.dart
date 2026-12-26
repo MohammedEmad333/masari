@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../services/localized_text.dart';
 import '../services/local_course_library.dart';
 import '../services/local_course_search.dart';
 import 'masari_library_material_tile.dart';
@@ -190,8 +191,8 @@ class _LocalCoursesScreenState extends State<LocalCoursesScreen> {
           ),
           content: Text(
             t(
-              '${preview.name} — ${preview.chapters} chapters, ${preview.files} files, ${preview.links} links. ${changes == null ? 'Import as a new course?' : '${changes.newChapters} new chapters, ${changes.newFiles} new files, ${changes.changedFiles} changed file versions, ${changes.duplicateFiles} duplicates skipped, ${changes.newLinks} new links. Existing files stay untouched.'}',
-              '${preview.name} — ${preview.chapters} فصول، ${preview.files} ملفات، ${preview.links} روابط. ${changes == null ? 'استيراد كمساق جديد؟' : '${changes.newChapters} فصول جديدة، ${changes.newFiles} ملفات جديدة، ${changes.changedFiles} نسخ ملفات محدّثة، ${changes.duplicateFiles} ملفات مكررة سيتم تخطيها، ${changes.newLinks} روابط جديدة. ستبقى ملفاتك الحالية محفوظة.'}',
+              '${preview.name}: ${CountNoun.chapter.text(preview.chapters, arabic: false)}, ${CountNoun.file.text(preview.files, arabic: false)}, ${CountNoun.link.text(preview.links, arabic: false)}. ${changes == null ? 'Import as a new course?' : 'New chapters: ${changes.newChapters}. New files: ${changes.newFiles}. Changed file versions: ${changes.changedFiles}. Duplicates skipped: ${changes.duplicateFiles}. New links: ${changes.newLinks}. Existing files stay untouched.'}',
+              '${preview.name}: ${CountNoun.chapter.text(preview.chapters, arabic: true)}، ${CountNoun.file.text(preview.files, arabic: true)}، ${CountNoun.link.text(preview.links, arabic: true)}. ${changes == null ? 'استيراد كمساق جديد؟' : 'فصول جديدة: ${changes.newChapters}. ملفات جديدة: ${changes.newFiles}. نسخ ملفات محدّثة: ${changes.changedFiles}. ملفات مكررة سيتم تخطيها: ${changes.duplicateFiles}. روابط جديدة: ${changes.newLinks}. ستبقى ملفاتك الحالية محفوظة.'}',
             ),
           ),
           actions: [
@@ -286,14 +287,19 @@ class _LocalCoursesScreenState extends State<LocalCoursesScreen> {
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: Text(t('Course QR code', 'رمز QR للمساق')),
+          scrollable: true,
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              QrImageView(
-                data: url,
-                version: QrVersions.auto,
-                size: 240,
-                backgroundColor: Colors.white,
+              // AlertDialog measures its content first, which QrImageView
+              // cannot answer without a fixed size around it.
+              SizedBox.square(
+                dimension: 240,
+                child: QrImageView(
+                  data: url,
+                  version: QrVersions.auto,
+                  backgroundColor: Colors.white,
+                ),
               ),
               const SizedBox(height: 12),
               Text(course.name, textAlign: TextAlign.center),
@@ -382,10 +388,8 @@ class _LocalCoursesScreenState extends State<LocalCoursesScreen> {
               children: [
                 Text(course.name, style: Theme.of(ctx).textTheme.titleLarge),
                 Text(
-                  t(
-                    '${course.chapters.length} chapters • $linkCount links',
-                    '${course.chapters.length} فصول • $linkCount روابط',
-                  ),
+                  '${CountNoun.chapter.text(course.chapters.length, arabic: widget.arabic)} • '
+                  '${CountNoun.link.text(linkCount, arabic: widget.arabic)}',
                 ),
                 const SizedBox(height: 8),
                 Text(
@@ -399,9 +403,9 @@ class _LocalCoursesScreenState extends State<LocalCoursesScreen> {
                   ExpansionTile(
                     title: Text(chapter.name),
                     subtitle: Text(
-                      t(
-                        '${chapter.materials.length} links',
-                        '${chapter.materials.length} روابط',
+                      CountNoun.link.text(
+                        chapter.materials.length,
+                        arabic: widget.arabic,
                       ),
                     ),
                     children: [
@@ -595,12 +599,12 @@ class _LocalCoursesScreenState extends State<LocalCoursesScreen> {
   }
 
   Future<void> _addLink(LocalCourse course, CourseChapter chapter) async {
-    final title = await _askName(t('Link title', 'عنوان الرابط'));
-    if (title == null || title.isEmpty || !mounted) return;
-    final url = await _askName(t('Paste link URL', 'ألصق رابط المادة'));
-    if (url == null || url.isEmpty) return;
+    final item = await showDialog<CourseMaterial>(
+      context: context,
+      builder: (_) => _LinkDialog(arabic: widget.arabic, library: _library!),
+    );
+    if (item == null) return;
     try {
-      final item = _library!.createLink(title, url);
       await _replaceChapter(course, chapter, [...chapter.materials, item]);
     } catch (_) {
       _error();
@@ -707,8 +711,8 @@ class _LocalCoursesScreenState extends State<LocalCoursesScreen> {
                     padding: const EdgeInsets.only(bottom: 12),
                     child: Text(
                       t(
-                        '${visibleCourses.length} matching courses',
-                        '${visibleCourses.length} مساقات مطابقة',
+                        '${visibleCourses.length} matching course${visibleCourses.length == 1 ? '' : 's'}',
+                        'المساقات المطابقة: ${visibleCourses.length}',
                       ),
                       style: Theme.of(context).textTheme.bodyMedium,
                     ),
@@ -730,15 +734,14 @@ class _LocalCoursesScreenState extends State<LocalCoursesScreen> {
                   ),
                 for (final course in visibleCourses)
                   Card(
+                    margin: const EdgeInsets.only(bottom: 8),
                     child: ExpansionTile(
                       key: ValueKey(course.id),
                       leading: const Icon(Icons.menu_book_outlined),
                       title: Text(course.name),
                       subtitle: Text(
-                        t(
-                          '${course.chapters.length} chapters • ${localCourseMaterialCount(course)} materials',
-                          '${course.chapters.length} فصول • ${localCourseMaterialCount(course)} مادة',
-                        ),
+                        '${CountNoun.chapter.text(course.chapters.length, arabic: widget.arabic)} • '
+                        '${CountNoun.material.text(localCourseMaterialCount(course), arabic: widget.arabic)}',
                       ),
                       trailing: PopupMenuButton<String>(
                         onSelected: (value) {
@@ -780,10 +783,8 @@ class _LocalCoursesScreenState extends State<LocalCoursesScreen> {
                             leading: const Icon(Icons.folder_outlined),
                             title: Text(chapter.name),
                             subtitle: Text(
-                              t(
-                                '${localChapterFileCount(chapter)} files • ${localChapterLinkCount(chapter)} links',
-                                '${localChapterFileCount(chapter)} ملفات • ${localChapterLinkCount(chapter)} روابط',
-                              ),
+                              '${CountNoun.file.text(localChapterFileCount(chapter), arabic: widget.arabic)} • '
+                              '${CountNoun.link.text(localChapterLinkCount(chapter), arabic: widget.arabic)}',
                             ),
                             trailing: PopupMenuButton<String>(
                               onSelected: (value) {
@@ -862,4 +863,97 @@ class _LocalCoursesScreenState extends State<LocalCoursesScreen> {
             ),
     );
   }
+}
+
+/// Title and address together, so a rejected address can be corrected.
+class _LinkDialog extends StatefulWidget {
+  const _LinkDialog({required this.arabic, required this.library});
+
+  final bool arabic;
+  final LocalCourseLibrary library;
+
+  @override
+  State<_LinkDialog> createState() => _LinkDialogState();
+}
+
+class _LinkDialogState extends State<_LinkDialog> {
+  final _title = TextEditingController();
+  final _url = TextEditingController();
+  String? _titleError;
+  String? _urlError;
+
+  String t(String en, String ar) => widget.arabic ? ar : en;
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _url.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final title = _title.text.trim();
+    CourseMaterial? item;
+    try {
+      item = widget.library.createLink(title, _url.text);
+    } on FormatException {
+      // Shown beside the field below.
+    }
+    if (title.isNotEmpty && item != null) {
+      Navigator.pop(context, item);
+      return;
+    }
+    setState(() {
+      _titleError = title.isEmpty ? t('Enter a title.', 'اكتب عنوانًا.') : null;
+      _urlError = item == null
+          ? t(
+              'Enter a full link starting with https://',
+              'أدخل رابطًا كاملًا يبدأ بـ https://',
+            )
+          : null;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
+    title: Text(t('Add link', 'إضافة رابط')),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        TextField(
+          controller: _title,
+          autofocus: true,
+          maxLength: 120,
+          textInputAction: TextInputAction.next,
+          decoration: InputDecoration(
+            labelText: t('Link title', 'عنوان الرابط'),
+            errorText: _titleError,
+          ),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _url,
+          keyboardType: TextInputType.url,
+          textDirection: TextDirection.ltr,
+          autocorrect: false,
+          minLines: 1,
+          maxLines: 4,
+          decoration: InputDecoration(
+            labelText: t('Link address', 'عنوان URL'),
+            hintText: 'https://',
+            errorText: _urlError,
+            errorMaxLines: 2,
+          ),
+        ),
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: Text(t('Cancel', 'إلغاء')),
+      ),
+      FilledButton(onPressed: _save, child: Text(t('Save', 'حفظ'))),
+    ],
+  );
 }

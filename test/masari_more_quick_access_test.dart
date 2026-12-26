@@ -45,9 +45,8 @@ void main() {
           findsOneWidget,
         );
         expect(
-          find.byIcon(
-            arabic ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
-          ),
+          // This icon mirrors itself, so it points left in Arabic.
+          find.byIcon(Icons.chevron_right_rounded),
           findsNWidgets(4),
         );
         await tester.tap(find.text(arabic ? 'حساب مساري' : 'Masari account'));
